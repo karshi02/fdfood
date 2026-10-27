@@ -23,6 +23,15 @@ const BT = (() => {
   const PREFERRED_CHARS = {
     '0000ff00-0000-1000-8000-00805f9b34fb': '0000ff02-0000-1000-8000-00805f9b34fb',
     '0000ae30-0000-1000-8000-00805f9b34fb': '0000ae01-0000-1000-8000-00805f9b34fb',
+    '49535343-fe7d-4ae5-8fa9-9fafd205e455': '49535343-8841-43f4-a8d4-ecbe34729bb3',
+    '000018f0-0000-1000-8000-00805f9b34fb': '00002af1-0000-1000-8000-00805f9b34fb',
+  };
+  const PERIPAGE_SERVICE = '0000ff00-0000-1000-8000-00805f9b34fb';
+  // ISSC/BM70 modules on generic 58 mm printers never raise the MTU: past 20 bytes a write is acknowledged
+  // and then lost. Chunk by the service that answered, not by a guess (same table as toshi)
+  const CHUNK_BY_SERVICE = {
+    '49535343-fe7d-4ae5-8fa9-9fafd205e455': 20,
+    '000018f0-0000-1000-8000-00805f9b34fb': 20,
   };
   const NAME_PREFIXES = ['PeriPage', 'MTP', 'RPP', 'POS', 'PT-', 'Printer', 'BlueTooth Printer',
     'MXW', 'C15', 'C19', 'MX0', 'GB0', 'GT01', 'T02', 'YT01', 'M02', 'M03', 'M04', 'Phomemo', 'Samu'];
@@ -41,7 +50,7 @@ const BT = (() => {
     return [0x22, 0x21, cmd, 0x00, payload.length & 0xff, (payload.length >> 8) & 0xff, ...payload, c, last === undefined ? 0xff : last];
   }
 
-  const KEY = { name: 'fd.printer.name', mode: 'fd.printer.mode', paper: 'fd.printer.paper', kitchen: 'fd.printer.kitchen', via: 'fd.printer.via' };
+  const KEY = { name: 'fd.printer.name', mode: 'fd.printer.mode', paper: 'fd.printer.paper', kitchen: 'fd.printer.kitchen', via: 'fd.printer.via', density: 'fd.printer.density' };
   const load = (k, ok, dflt) => { try { const v = localStorage.getItem(k); return ok.includes(v) ? v : dflt; } catch { return dflt; } };
   const save = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* private mode: works for this page only */ } };
 
@@ -56,15 +65,42 @@ const BT = (() => {
     status: 'none', // none | connecting | ready | printing
     mode: load(KEY.mode, ['standard', 'small', 'peripage'], 'standard'),
     paper: load(KEY.paper, ['58', '80'], '58'),
+    density: load(KEY.density, ['0', '1', '2'], '2'), // PeriPage head heat: 0 light · 1 medium · 2 dark (too light = streaks, not letters)
     kitchen: load(KEY.kitchen, ['1', '0'], '1') === '1', // kitchen tickets also go to the Bluetooth printer
     name: load(KEY.name, [], null) || (() => { try { return localStorage.getItem(KEY.name); } catch { return null; } })(),
     msg: '', bad: false,
   };
   const watchers = new Set();
-  function set(patch) { state = Object.assign({}, state, patch); watchers.forEach(fn => fn(state)); }
+
+  // what happened, newest last: shown in the printer panel and sent to the server log (docker logs) so a
+  // printer that "prints nothing" can be diagnosed without screenshots. Ported from bttest.html.
+  const logLines = [], logWatchers = new Set();
+  let logOut = [], logTimer = null;
+  const hex = b => Array.from(b).map(x => x.toString(16).padStart(2, '0')).join(' ');
+  function log(msg, kind) {
+    const line = { t: new Date().toLocaleTimeString('th-TH'), msg: String(msg), kind: kind || '' };
+    logLines.push(line); if (logLines.length > 300) logLines.shift();
+    logWatchers.forEach(fn => fn(line));
+    logOut.push((kind === 'bad' ? '[พัง] ' : kind === 'ok' ? '[ดี] ' : '') + line.msg);
+    if (!logTimer) logTimer = setTimeout(flushLog, 2000);
+  }
+  function flushLog() {
+    logTimer = null;
+    if (!logOut.length) return;
+    const lines = logOut.splice(0, 50);
+    fetch('api.php?a=bt_log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lines, ua: navigator.userAgent }), keepalive: true }).catch(() => {});
+    if (logOut.length) logTimer = setTimeout(flushLog, 2000);
+  }
+  function set(patch) {
+    if (patch.msg && patch.msg !== state.msg && !/^กำลังส่ง… \d/.test(patch.msg)) log(patch.msg, patch.bad ? 'bad' : '');
+    state = Object.assign({}, state, patch); watchers.forEach(fn => fn(state));
+  }
 
   const api = () => (typeof navigator !== 'undefined' && navigator.bluetooth) || null;
   let device = null, sink = null, mxw = null;
+  let routeService = ''; // service the print channel came from: tells whether 10 FF commands are understood
+  // a printer connected through ff00 is a PeriPage whatever mode is picked: it only prints through the banded path
+  const isPeriPage = () => state.mode === 'peripage' || routeService === PERIPAGE_SERVICE;
   let attemptNo = 0, cancelledNo = 0;
 
   // printers drop the link when idle; reconnect to the same device without asking again
@@ -93,13 +129,22 @@ const BT = (() => {
     if (document.visibilityState === 'visible' && wantConnected && !sink) { stopRebind(); rebindNow(); }
   });
 
-  // MXW printers fall asleep yet keep accepting writes; poke them with the job-open command every 20 s
+  // Printers nod off on their own: MXW keeps accepting writes while asleep, and PeriPage/58mm units power
+  // themselves off on an idle timer that restarts whenever any data arrives. Poking them keeps both awake
+  // for as long as this page stays open. The PeriPage poke is the model query, a read with no paper cost.
   let keepAwake = null;
-  async function pokeMxw() {
-    if (!mxw || state.status === 'printing') return;
-    try { await put(mxw.cmd, mxwFrame(0xa7, [], 0x00)); } catch { /* the real print will report it */ }
+  // goes through the print queue: a write landing in the middle of a job breaks GATT. Only MXW and PeriPage get
+  // poked; 10 FF 20 F0 is a PeriPage question, and a plain ESC/POS printer could print it as stray characters
+  function poke() {
+    queue = queue.then(async () => {
+      if (state.status === 'printing') return;
+      try {
+        if (mxw) await put(mxw.cmd, mxwFrame(0xa7, [], 0x00));
+        else if (sink && isPeriPage()) await put(sink, [0x10, 0xff, 0x20, 0xf0]);
+      } catch { /* the real print will report it */ }
+    });
   }
-  function startKeepAwake() { stopKeepAwake(); if (!mxw) return; pokeMxw(); keepAwake = setInterval(pokeMxw, 20000); }
+  function startKeepAwake() { stopKeepAwake(); if (!mxw && !sink) return; poke(); keepAwake = setInterval(poke, mxw ? 20000 : 30000); }
   function stopKeepAwake() { if (keepAwake) clearInterval(keepAwake); keepAwake = null; }
 
   const CONNECT_TIMEOUT_MS = 12000;
@@ -116,7 +161,23 @@ const BT = (() => {
     else await c.writeValue(b);
   }
 
+  // printers report paper out, lid open and low battery on their notify channels
+  const listening = new WeakSet();
+  async function listenAll(service) {
+    let n = 0;
+    for (const c of await service.getCharacteristics().catch(() => [])) {
+      if (!(c.properties.notify || c.properties.indicate) || listening.has(c)) continue;
+      try {
+        await c.startNotifications();
+        c.addEventListener('characteristicvaluechanged', e => log(`เครื่องพิมพ์ตอบกลับ [${c.uuid.slice(4, 8)}]: ${hex(new Uint8Array(e.target.value.buffer))}`, 'ok'));
+        listening.add(c); n++;
+      } catch { /* some channels can't be listened to */ }
+    }
+    if (n) log(`ฟังเสียงตอบจากเครื่องพิมพ์ ${n} ช่อง`);
+  }
+
   async function openSink(dev) {
+    log(`กำลังเปิดการเชื่อมต่อ ${dev.name || '(ไม่มีชื่อ)'}…`);
     const server = await dev.gatt.connect();
     await wait(1200); // printers drop the first write if it comes right after connecting
     const pickWritable = async service => {
@@ -125,11 +186,13 @@ const BT = (() => {
       if (known) { const hit = chars.find(c => (c.uuid || '').toLowerCase() === known); if (hit) return hit; }
       return chars.find(c => c.properties.write) || chars.find(c => c.properties.writeWithoutResponse) || null;
     };
-    mxw = null;
+    mxw = null; routeService = '';
     let found = null;
     for (const uuid of SERVICES) {
       const service = await server.getPrimaryService(uuid).catch(() => null);
       if (!service) continue;
+      log(`เจอบริการ ${uuid}`);
+      if (uuid !== MXW_SERVICE) await listenAll(service);
       if (uuid === MXW_SERVICE) {
         const chars = await service.getCharacteristics().catch(() => []);
         const at = u => chars.find(c => (c.uuid || '').toLowerCase() === u) || null;
@@ -143,19 +206,21 @@ const BT = (() => {
         }
       }
       found = await pickWritable(service);
-      if (found) break;
+      if (found) { routeService = uuid; break; }
     }
     if (!found && server.getPrimaryServices) {
       for (const service of await server.getPrimaryServices().catch(() => [])) {
         found = await pickWritable(service);
-        if (found) break;
+        if (found) { routeService = (service.uuid || '').toLowerCase(); break; }
       }
     }
     if (!found) throw new Error('เครื่องนี้ไม่มีช่องรับข้อมูลสำหรับพิมพ์');
+    log(`ใช้ช่อง ${found.uuid} · รอตอบรับได้: ${found.properties.write ? 'ได้' : 'ไม่ได้'} · ไม่รอตอบรับได้: ${found.properties.writeWithoutResponse ? 'ได้' : 'ไม่ได้'}${mxw ? ' · โปรโตคอล MXW' : ''}`, 'ok');
     // openSink runs on every reconnect: listen once per device, or each sleep would fire one more rebind than the last
     if (!watched.has(dev)) {
       watched.add(dev);
       dev.addEventListener('gattserverdisconnected', () => {
+        log('สายหลุด', 'bad');
         if (dev !== device) return; // a printer this page has since forgotten or replaced
         stopKeepAwake(); mxw = null; sink = null;
         if (!wantConnected) return set({ status: 'none', msg: '', bad: false });
@@ -174,7 +239,17 @@ const BT = (() => {
   }
 
   // prompt = may open the browser's device chooser (must come from a click)
-  async function ready(prompt, anyDevice) {
+  // Web Bluetooth runs one GATT operation at a time: the silent reconnect on page load and a print
+  // the user starts in the same second end as "GATT operation already in progress" on a healthy printer.
+  // Queueing the calls costs nothing and removes the error class entirely.
+  let readyQueue = Promise.resolve();
+  function ready(prompt, anyDevice) {
+    const run = readyQueue.then(() => connectOnce(prompt, anyDevice), () => connectOnce(prompt, anyDevice));
+    readyQueue = run.catch(() => {});
+    return run;
+  }
+
+  async function connectOnce(prompt, anyDevice) {
     const bt = api();
     if (!bt) throw new Error('UNSUPPORTED');
     if (sink && device && device.gatt && device.gatt.connected) return sink;
@@ -285,8 +360,79 @@ const BT = (() => {
     return true;
   }
 
-  async function printBytes(input, prompt) {
-    if (state.via === 'rawbt') return sendRawbt(input);
+  // one job at a time: a second write while the first is still going breaks GATT and drops the link
+  let queue = Promise.resolve();
+  function printBytes(input, prompt) {
+    const job = queue.then(() => printNow(input, prompt));
+    queue = job.catch(() => {});
+    return job;
+  }
+  // the raster from raster(): ESC @, GS v 0 header, the bits, then feed + cut
+  function splitRaster(input) {
+    if (!(input[0] === 0x1b && input[1] === 0x40 && input[2] === 0x1d && input[3] === 0x76 && input[4] === 0x30)) return null;
+    const row = input[6] | (input[7] << 8), h = input[8] | (input[9] << 8);
+    return { row, h, bits: input.subarray(10, 10 + row * h) };
+  }
+  // PeriPage, as found on the real printer with bttest.html: wake on its own and let it wake up, reset, darkest
+  // density, then the picture as separate GS v 0 bands of 100 rows (a long picture overflows its buffer and is
+  // dropped silently), 200-byte writes with no pause (235 is the most that got through, 238+ dropped the link)
+  async function printPeriPage(out, input) {
+    const r = splitRaster(input);
+    if (!r) throw new Error('ข้อมูลภาพไม่ถูกต้อง');
+    const W = async (b, ms) => { await out.writeValue(Uint8Array.from(b)); if (ms) await wait(ms); };
+    await W([0x10, 0xff, 0xfe, 0x01], 250);
+    await W([0x1b, 0x40], 120);
+    await W([0x10, 0xff, 0x10, Number(state.density)], 150); // 4 bytes: the 5-byte form eats the next command
+    // 180 ms at the end of each band keeps the head in step with the data; without it the printer takes
+    // every byte, acknowledges every write and prints nothing at all (measured on the 58mm unit, 2026-10-27)
+    const BAND = 100, CHUNK = 200, BAND_WAIT = 180, WARM_ROWS = 64;
+    const bands = Math.ceil(r.h / BAND), t0 = performance.now();
+    // a blank lead band gets the motor turning before the first real row, otherwise the top line comes out clipped
+    const warm = new Uint8Array(8 + r.row * WARM_ROWS);
+    warm.set([0x1d, 0x76, 0x30, 0x00, r.row & 0xff, r.row >> 8, WARM_ROWS & 0xff, WARM_ROWS >> 8], 0);
+    for (let k = 0; k < warm.length; k += CHUNK) await out.writeValue(warm.slice(k, k + CHUNK));
+    await wait(BAND_WAIT);
+    let writes = 0;
+    for (let i = 0; i < bands; i++) {
+      const y0 = i * BAND, n = Math.min(BAND, r.h - y0), blk = new Uint8Array(8 + r.row * n);
+      blk.set([0x1d, 0x76, 0x30, 0x00, r.row & 0xff, r.row >> 8, n & 0xff, n >> 8], 0);
+      blk.set(r.bits.subarray(y0 * r.row, (y0 + n) * r.row), 8);
+      for (let k = 0; k < blk.length; k += CHUNK) { await out.writeValue(blk.slice(k, k + CHUNK)); writes++; }
+      await wait(BAND_WAIT);
+      set({ status: 'printing', msg: `กำลังส่ง… ${Math.round((i + 1) / bands * 100)}%`, bad: false });
+    }
+    await W([0x0a, 0x0a, 0x0a]);
+    await W([0x1b, 0x4a, 0x50]);
+    log(`PeriPage: ${r.row * 8}×${r.h} จุด · ${bands} แถบ · ${writes} รอบ · ${((performance.now() - t0) / 1000).toFixed(1)} วินาที`, 'ok');
+  }
+
+  // a black strip of 48 rows on its own job, no canvas (never as a lead in front of a bill: an inked lead stops the whole bill): if this comes out the link to the head works and a problem
+  // is in the bill picture; if not, it's the channel or the command order
+  function testStrip() {
+    const row = DOTS[state.paper] / 8, h = 48, out = new Uint8Array(10 + row * h + 7);
+    out.set([0x1b, 0x40, 0x1d, 0x76, 0x30, 0x00, row & 0xff, row >> 8, h, 0], 0);
+    out.fill(0xff, 10, 10 + row * h);
+    out.set([0x0a, 0x0a, 0x0a, 0x1d, 0x56, 0x42, 0x00], 10 + row * h);
+    log('พิมพ์แถบดำทดสอบ (ไม่ผ่านภาพบิล)');
+    return printBytes(out);
+  }
+  // PeriPage questions decoded by its users: the answers come back on a notify channel and show in the log
+  function askStatus() {
+    const job = queue.then(async () => {
+      const out = await ready(true);
+      for (const [name, b] of [['ปลุก', [0x10, 0xff, 0xfe, 0x01]], ['ถามรุ่น', [0x10, 0xff, 0x20, 0xf0]], ['ถามแบต', [0x10, 0xff, 0x50, 0xf1]], ['ถามกระดาษ', [0x10, 0xff, 0x40]], ['ถามสถานะ', [0x10, 0xff, 0xf0, 0x3f]], ['ถามหมายเลข', [0x10, 0xff, 0x20, 0xf2]], ['สถานะ ESC/POS', [0x10, 0x04, 0x01]]]) {
+        log(`${name}: ส่ง ${hex(b)}`);
+        try { await out.writeValue(Uint8Array.from(b)); } catch (e) { log(`  ส่งไม่ได้ — ${e.message}`, 'bad'); }
+        await wait(700);
+      }
+      log('ถามครบ — ถ้าไม่มีบรรทัด "เครื่องพิมพ์ตอบกลับ" แปลว่าเครื่องนี้ไม่ตอบทางนี้', 'ok');
+    });
+    queue = job.catch(e => log('ถามสถานะไม่ได้ — ' + (e && e.message ? e.message : e), 'bad'));
+    return queue;
+  }
+
+  async function printNow(input, prompt) {
+    if (state.via === 'rawbt') { log(`ส่ง ${input.length.toLocaleString()} ไบต์ไปแอป RawBT`); return sendRawbt(input); }
     try {
       const out = await ready(prompt !== false);
       set({ status: 'printing', msg: 'กำลังส่งไปเครื่องพิมพ์…', bad: false });
@@ -300,15 +446,32 @@ const BT = (() => {
         set({ status: 'ready', msg: 'ส่งไปเครื่องพิมพ์แล้ว', bad: false });
         return true;
       }
-      // PeriPage needs its wake-up prefix and its own feed command, or it keeps the data and prints nothing
+      if (isPeriPage() && out.properties.write) {
+        await printPeriPage(out, input);
+        set({ status: 'ready', msg: 'ส่งไปเครื่องพิมพ์แล้ว', bad: false });
+        return true;
+      }
+      // PeriPage that only takes write-without-response: wake-up prefix and its own feed command around the data
+      const t0 = performance.now();
       let data = input;
-      if (state.mode === 'peripage') {
+      if (isPeriPage()) {
         data = new Uint8Array(4 + input.length + 3);
         data.set([0x10, 0xff, 0xfe, 0x01], 0); data.set(input, 4); data.set([0x1b, 0x4a, 0x50], 4 + input.length);
       }
       // write-with-response: PeriPage silently drops write-without-response; 20-byte chunks fit any phone's MTU
-      const CHUNK = state.mode === 'standard' ? 100 : 20;
-      const gap = state.mode === 'standard' ? 25 : state.mode === 'peripage' ? 15 : 8;
+      // same blank lead band as the PeriPage path: the motor needs to be turning before the first real row
+      const lead = splitRaster(input);
+      if (lead) {
+        const warm = new Uint8Array(8 + lead.row * 64);
+        warm.set([0x1d, 0x76, 0x30, 0x00, lead.row & 0xff, lead.row >> 8, 64, 0], 0);
+        for (let k = 0; k < warm.length; k += 100) {
+          const piece = warm.slice(k, k + 100);
+          if (out.properties.write) await out.writeValue(piece); else await out.writeValueWithoutResponse(piece);
+        }
+        await wait(180);
+      }
+      const CHUNK = CHUNK_BY_SERVICE[routeService] || (state.mode === 'standard' ? 100 : 20);
+      const gap = state.mode === 'standard' ? 25 : isPeriPage() ? 15 : 8;
       for (let i = 0; i < data.length; i += CHUNK) {
         const part = data.slice(i, i + CHUNK);
         if (out.properties.write) await out.writeValue(part); else await out.writeValueWithoutResponse(part);
@@ -316,10 +479,12 @@ const BT = (() => {
         const pct = Math.round((i + CHUNK) / data.length * 100);
         if (pct % 10 === 0 || i + CHUNK >= data.length) set({ status: 'printing', msg: `กำลังส่ง… ${Math.min(100, pct)}%`, bad: false });
       }
+      log(`ส่ง ${data.length.toLocaleString()} ไบต์ · โหมด ${state.mode} · ก้อนละ ${CHUNK}B · ${((performance.now() - t0) / 1000).toFixed(1)} วินาที`, 'ok');
       set({ status: 'ready', msg: 'ส่งไปเครื่องพิมพ์แล้ว', bad: false });
       return true;
     } catch (e) {
       const why = e && e.message ? e.message : String(e);
+      log('พิมพ์ไม่สำเร็จ — ' + why, 'bad');
       if (!(device && device.gatt && device.gatt.connected)) sink = null;
       set({
         status: device && device.gatt && device.gatt.connected ? 'ready' : 'none',
@@ -333,8 +498,10 @@ const BT = (() => {
   /* ---------- drawing ---------- */
   const DOTS = { 58: 384, 80: 576 };
   const SIZE = {
-    58: { base: 21, small: 18, item: 23, big: 34, title: 28, table: 40, pad: 8, gap: 7, logoMax: 120 },
-    80: { base: 24, small: 20, item: 26, big: 40, title: 32, table: 48, pad: 12, gap: 8, logoMax: 150 },
+    // edge: dots on the right the head never reaches. Laying out to the full 384 clips the end of long
+    // lines (shop name, document number, date) on paper while looking fine on screen (measured 2026-10-27)
+    58: { base: 21, small: 18, item: 23, big: 34, title: 28, table: 40, pad: 8, gap: 7, logoMax: 120, edge: 24 },
+    80: { base: 24, small: 20, item: 26, big: 40, title: 32, table: 48, pad: 12, gap: 8, logoMax: 150, edge: 24 },
   };
   const FONT = '"IBM Plex Sans Thai", "Sarabun", "Leelawadee UI", Tahoma, sans-serif';
   const font = (px, bold) => `${bold ? '700 ' : ''}${px}px ${FONT}`;
@@ -373,6 +540,8 @@ const BT = (() => {
   // a list of drawing ops, measured first so the canvas is exactly as tall as the content
   function layout(paper) {
     const width = DOTS[paper], Z = SIZE[paper], ops = [];
+    // every x position is measured against the printable right edge, not the paper width
+    const right = width - Z.pad - (Z.edge || 0), inner = right - Z.pad;
     const m = document.createElement('canvas').getContext('2d');
     let y = Z.pad;
     const wrap = (text, px, bold, max) => {
@@ -398,30 +567,31 @@ const BT = (() => {
       width, Z, ops,
       gap(n) { y += n === undefined ? Z.gap : n; },
       center(text, px, bold) {
-        for (const line of wrap(text, px, bold, width - Z.pad * 2)) { y += px; ops.push({ t: line, x: width / 2, a: 'center', px, bold, y }); y += Z.gap - 2; }
+        for (const line of wrap(text, px, bold, inner)) { y += px; ops.push({ t: line, x: (Z.pad + right) / 2, a: 'center', px, bold, y }); y += Z.gap - 2; }
       },
       left(text, px, bold, indent) {
         const ind = indent || 0;
-        for (const line of wrap(text, px, bold, width - Z.pad * 2 - ind)) { y += px; ops.push({ t: line, x: Z.pad + ind, a: 'left', px, bold, y }); y += Z.gap - 2; }
+        for (const line of wrap(text, px, bold, inner - ind)) { y += px; ops.push({ t: line, x: Z.pad + ind, a: 'left', px, bold, y }); y += Z.gap - 2; }
       },
       // left text wraps in the space the right-hand amount leaves free
       pair(left, right, px, bold) {
+        const rightEdge = width - Z.pad - (Z.edge || 0);
         m.font = font(px, bold);
         const rw = right ? m.measureText(right).width + 10 : 0;
-        wrap(left, px, bold, width - Z.pad * 2 - rw).forEach((line, i) => {
+        wrap(left, px, bold, inner - rw).forEach((line, i) => {
           y += px;
           ops.push({ t: line, x: Z.pad, a: 'left', px, bold, y });
-          if (i === 0 && right) ops.push({ t: right, x: width - Z.pad, a: 'right', px, bold, y });
+          if (i === 0 && right) ops.push({ t: right, x: rightEdge, a: 'right', px, bold, y });
           y += Z.gap - 2;
         });
       },
       rule() { y += Z.gap; ops.push({ line: true, y }); y += Z.gap; },
-      image(c, w, h) { ops.push({ img: c, x: Math.round((width - w) / 2), y, w, h }); y += h + Z.gap; },
+      image(c, w, h) { ops.push({ img: c, x: Math.round((Z.pad + right - w) / 2), y, w, h }); y += h + Z.gap; },
       qr(text, size) {
         if (typeof qrcode === 'undefined' || !text) return;
         const q = qrcode(0, 'M'); q.addData(text); q.make();
         const n = q.getModuleCount(), cell = Math.max(2, Math.floor(size / (n + 8))), s = cell * (n + 8);
-        ops.push({ qr: q, n, cell, x: Math.round((width - s) / 2), y });
+        ops.push({ qr: q, n, cell, x: Math.round((Z.pad + right - s) / 2), y });
         y += s + Z.gap;
       },
       render() {
@@ -431,13 +601,13 @@ const BT = (() => {
         ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
         ctx.fillStyle = '#000'; ctx.strokeStyle = '#000'; ctx.textBaseline = 'alphabetic';
         for (const o of ops) {
-          if (o.line) { ctx.beginPath(); ctx.setLineDash([4, 3]); ctx.moveTo(Z.pad, o.y + 0.5); ctx.lineTo(width - Z.pad, o.y + 0.5); ctx.lineWidth = 1; ctx.stroke(); continue; }
+          if (o.line) { ctx.beginPath(); ctx.setLineDash([4, 3]); ctx.moveTo(Z.pad, o.y + 0.5); ctx.lineTo(right, o.y + 0.5); ctx.lineWidth = 1; ctx.stroke(); continue; }
           if (o.img) { ctx.imageSmoothingEnabled = false; ctx.drawImage(o.img, o.x, o.y, o.w, o.h); continue; }
           if (o.qr) {
             for (let r = 0; r < o.n; r++) for (let k = 0; k < o.n; k++) if (o.qr.isDark(r, k)) ctx.fillRect(o.x + (k + 4) * o.cell, o.y + (r + 4) * o.cell, o.cell, o.cell);
             continue;
           }
-          ctx.font = font(o.px, o.bold); ctx.textAlign = o.a; ctx.fillText(o.t, o.x, o.y, width - Z.pad * 2);
+          ctx.font = font(o.px, o.bold); ctx.textAlign = o.a; ctx.fillText(o.t, o.x, o.y, inner);
         }
         return c;
       },
@@ -536,12 +706,15 @@ const BT = (() => {
     rawbtPlay: RAWBT_PLAY,
     state: () => state,
     onChange(fn) { watchers.add(fn); fn(state); },
+    log, logLines: () => logLines.slice(), onLog(fn) { logWatchers.add(fn); },
     // a printer was paired on this device: bills go to Bluetooth instead of the print dialog
     active: () => state.via === 'rawbt' || (!!api() && !!state.name),
     useForKitchen: () => state.kitchen,
     connect, resume, forget,
     setMode(mode) { save(KEY.mode, mode); set({ mode, msg: `วิธีส่ง: ${MODES.find(x => x.key === mode).label} — กดทดสอบพิมพ์ดู`, bad: false }); },
     setPaper(paper) { save(KEY.paper, paper); set({ paper, msg: '', bad: false }); },
+    setDensity(density) { save(KEY.density, density); set({ density, msg: '', bad: false }); },
+    testStrip, askStatus,
     setKitchen(on) { save(KEY.kitchen, on ? '1' : '0'); set({ kitchen: on }); },
     setVia(via) { save(KEY.via, via); set({ via, msg: via === 'rawbt' ? 'ใช้แอป RawBT — กดทดสอบพิมพ์ได้เลย' : '', bad: false }); },
     test: () => printBytes(raster(drawTest()), true),
@@ -560,6 +733,18 @@ const BT = (() => {
   const close = () => panel.classList.add('hidden');
   $('printerBtn').onclick = open;
   $('prClose').onclick = close;
+  // the log: what the printer and the page did, newest at the bottom; copy it to send to whoever is helping
+  const logRow = l => `<div class="${l.kind}"><span>${esc(l.t)}</span> ${esc(l.msg)}</div>`;
+  const drawLog = () => { $('prLog').innerHTML = BT.logLines().map(logRow).join('') || '<div class="muted">ยังไม่มี</div>'; $('prLog').scrollTop = $('prLog').scrollHeight; };
+  BT.onLog(() => { if (!panel.classList.contains('hidden')) drawLog(); });
+  $('prLogCopy').onclick = async () => {
+    const text = BT.logLines().map(l => `${l.t} ${l.kind === 'bad' ? '[พัง] ' : l.kind === 'ok' ? '[ดี] ' : ''}${l.msg}`).join('\n') + `\n${navigator.userAgent}`;
+    try { await navigator.clipboard.writeText(text); toast('คัดลอกบันทึกแล้ว'); } catch { prompt('คัดลอกข้อความนี้', text); }
+  };
+  $('printerBtn').addEventListener('click', drawLog);
+  $('prStrip').onclick = () => BT.testStrip();
+  $('prAsk').onclick = () => BT.askStatus();
+  $('prDensity').querySelectorAll('[data-d]').forEach(b => b.onclick = () => BT.setDensity(b.dataset.d));
   panel.onclick = e => { if (e.target === panel) close(); };
   $('prConnect').onclick = () => BT.connect(false);
   $('prAny').onclick = () => BT.connect(true);
@@ -594,6 +779,8 @@ const BT = (() => {
     $('prKitchen').checked = s.kitchen;
     $('prModes').innerHTML = BT.MODES.map(m => `<button type="button" class="chip ${m.key === s.mode ? 'on' : ''}" data-mode="${m.key}" title="${esc(m.hint)}">${m.label}</button>`).join('');
     $('prModes').querySelectorAll('[data-mode]').forEach(b => b.onclick = () => BT.setMode(b.dataset.mode));
+    panel.querySelectorAll('.pp-only').forEach(el => el.classList.toggle('hidden', s.mode !== 'peripage'));
+    $('prDensity').querySelectorAll('[data-d]').forEach(b => b.classList.toggle('on', b.dataset.d === s.density));
     $('prPaper').querySelectorAll('[data-paper]').forEach(b => { b.classList.toggle('on', b.dataset.paper === s.paper); b.onclick = () => BT.setPaper(b.dataset.paper); });
   });
   if (!BT.supported()) {

@@ -344,11 +344,22 @@
       <div class="cats" id="prPaper"><button type="button" class="chip" data-paper="58">58 มม.</button><button type="button" class="chip" data-paper="80">80 มม.</button></div>
       <label class="bt-only">วิธีส่งข้อมูล — ถ้ากระดาษไม่ออก ลองเปลี่ยนแล้วกดทดสอบพิมพ์</label>
       <div class="cats bt-only" id="prModes"></div>
+      <label class="bt-only pp-only hidden">ความเข้ม (PeriPage) — ตัวหนังสือเป็นเส้นลาก ให้เพิ่มความเข้ม</label>
+      <div class="cats bt-only pp-only hidden" id="prDensity"><button type="button" class="chip" data-d="0">จาง</button><button type="button" class="chip" data-d="1">กลาง</button><button type="button" class="chip" data-d="2">เข้ม</button></div>
       <label class="perm" style="margin-top:4px"><input type="checkbox" id="prKitchen"><span>พิมพ์ใบสั่งครัวออกเครื่องนี้ด้วย</span></label>
       <div class="actions bt-only" style="margin-top:14px">
         <button class="btn ghost sm" id="prAny" type="button">ไม่เจอเครื่อง? แสดงอุปกรณ์ทั้งหมด</button>
         <button class="btn danger sm" id="prForget" type="button">ลืมเครื่องนี้</button>
       </div>
+      <details class="prlogbox">
+        <summary>บันทึกการทำงาน (ใช้ตอนกระดาษไม่ออก)</summary>
+        <div class="prlog" id="prLog" role="log" aria-live="off"></div>
+        <div class="actions bt-only" style="margin:0 0 8px">
+          <button class="btn ghost sm" id="prStrip" type="button">พิมพ์แถบดำทดสอบ</button>
+          <button class="btn ghost sm" id="prAsk" type="button">ถามสถานะเครื่อง</button>
+        </div>
+        <button class="btn ghost sm" id="prLogCopy" type="button">คัดลอกบันทึก</button>
+      </details>
       <p class="muted" style="margin:12px 0 0">ต่อครั้งเดียวต่อเครื่อง ใช้ได้ทั้งวัน · ใบเสร็จ ใบแจ้งยอด และใบสั่งครัวจะพิมพ์ออกเครื่องนี้แทนหน้าต่างพิมพ์ของเบราว์เซอร์</p>
     </div>
   </div>

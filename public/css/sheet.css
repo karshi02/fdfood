@@ -195,24 +195,38 @@
   .billtbl tr[data-row]:active { background: var(--brand-soft); }
 }
 
-/* pay bar: one row — big "pay + print" with the total, then "close without printing" and "check bill" — floating with the scroll */
-.osheet .paybar { flex-direction: row; align-items: stretch; gap: 8px; }
-.osheet .paybar .btn.lg { min-height: 64px; }
-.osheet .paybar #pay { flex: 2 1 0; }
-.osheet .paybar #pay span { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; }
-.osheet .paybar #pay b { font-size: 21px; }
-.osheet .paybar #payNoPrint, .osheet .paybar #preview { flex: 1 1 0; flex-direction: column; gap: 2px; padding: 6px 4px; font-size: 15px; line-height: 1.15; }
-.osheet .paybar #payNoPrint .ic, .osheet .paybar #preview .ic { width: 22px; height: 22px; }
-.osheet .paybar #payNoPrint span, .osheet .paybar #preview span { display: flex; flex-direction: column; align-items: center; }
-.osheet .paybar small { font-size: 11px; font-weight: 500; opacity: .8; }
-@media (max-width: 760px) {
-  .osheet .paybar { position: fixed; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 11; padding: 8px; border-radius: 20px;
-    background: rgba(40, 6, 10, .94); backdrop-filter: blur(6px); border: 1px solid var(--glass-line); box-shadow: 0 10px 28px rgba(0, 0, 0, .5); }
-  .osheet .paybar:not(.show) { display: none; }
-  .osheet .paybar .btn.lg { min-height: 58px; font-size: 15px; gap: 8px; }
-  .osheet .paybar #pay .ic { width: 24px; height: 24px; }
-  .osheet .paybar #pay b { font-size: 18px; }
-  .osheet .paybar #payNoPrint, .osheet .paybar #preview { font-size: 13px; }
-}
-/* phone: the sheet fills the screen, so the backdrop blur adds nothing — and it would pin the floating bars to the scrolling sheet instead of the screen */
-@media (max-width: 760px) { .modal { backdrop-filter: none; } }
+/* pay: one floating button with the total (phone and PC); tap it and the three actions open above it */
+.osheet .paybar { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); left: auto; z-index: 11; width: min(340px, calc(100vw - 32px));
+  display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin: 0; padding: 0; background: none; border: 0; box-shadow: none; }
+.osheet .paybar:not(.show) { display: none; }
+.paytoggle { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 0 18px; border-radius: 20px; border: 2px solid rgba(242, 196, 90, .7);
+  background: linear-gradient(180deg, #1c8a51, #11643a); color: #fff; font: inherit; font-size: 17px; font-weight: 700; cursor: pointer; box-shadow: 0 10px 28px rgba(0, 0, 0, .5); }
+.paytoggle .ic { width: 26px; height: 26px; flex: 0 0 auto; }
+.paytoggle span { flex: 1; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.paytoggle b { font-size: 22px; color: #ffe8a6; }
+.paycaret { width: 10px; height: 10px; border-right: 3px solid #fff; border-bottom: 3px solid #fff; transform: rotate(-135deg) translate(-2px, -2px); transition: transform .2s; flex: 0 0 auto; }
+.paybar.open .paycaret { transform: rotate(45deg) translate(-2px, -2px); }
+.paymenu { display: none; flex-direction: column; gap: 8px; padding: 8px; border-radius: 20px; background: rgba(40, 6, 10, .96); border: 1px solid var(--glass-line); box-shadow: 0 10px 28px rgba(0, 0, 0, .5); }
+.paybar.open .paymenu { display: flex; animation: paymenu-in .16s ease-out; }
+@keyframes paymenu-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .paybar.open .paymenu { animation: none; } .paycaret { transition: none; } }
+.osheet .paymenu .btn.lg { display: flex; align-items: center; justify-content: flex-start; gap: 12px; min-height: 58px; padding: 0 16px; border-radius: 14px; font-size: 17px; font-weight: 700; }
+.osheet .paymenu .btn.lg .ic { width: 24px; height: 24px; flex: 0 0 auto; }
+.osheet .paymenu .btn.lg span { flex: 1; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; text-align: left; }
+.osheet .paymenu #pay b { font-size: 19px; }
+.osheet .paymenu small { font-size: 13px; font-weight: 500; opacity: .8; }
+/* the sheet scrolls inside .modal: its blur would pin the floating button to the scrolling sheet instead of the screen */
+.modal { backdrop-filter: none; }
+/* room at the end of the order so the floating button never covers the last row */
+.osheet .opane:last-child { padding-bottom: 96px; }
+
+/* guest count: − input + and a row of common sizes, all big enough to tap */
+.paxpick { display: flex; flex-direction: column; gap: 8px; }
+.paxstep { display: flex; gap: 8px; align-items: stretch; }
+.paxstep input { flex: 1; min-width: 0; min-height: 52px; text-align: center; font-size: 22px; font-weight: 700; }
+.paxbtn { width: 52px; min-height: 52px; border-radius: 12px; border: 2px solid var(--brand-line); background: var(--card); color: var(--brand-ink); font: inherit; font-size: 26px; font-weight: 700; cursor: pointer; flex: 0 0 auto; }
+.paxchips { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+.paxchips button { min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 17px; font-weight: 600; cursor: pointer; padding: 0; }
+.paxchips button.on { background: var(--brand-ink); border-color: var(--brand-ink); color: #fff; }
+@media (max-width: 360px) { .paxchips { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.row > div:has(> .paxpick) { flex: 1 1 100%; } /* the picker needs the whole row, not half of it */

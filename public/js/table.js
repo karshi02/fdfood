@@ -19,6 +19,7 @@ function openTable(id, asDraft) {
   $('modal').classList.remove('hidden'); renderModal();
 }
 function closeModal() {
+  payOpen = false;
   // leaving an open table with nothing ordered frees it again; quiet, since another device may have just added a dish
   const t = S.tables.find(x => x.id === cur);
   if (t && t.status === 'busy' && !t.order.length && !t.guestOpen) fetch('api.php?a=cancel_open', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ table: t.id }) })
@@ -28,7 +29,36 @@ function closeModal() {
 $('modal').onclick = e => { if (e.target.id === 'modal') closeModal(); };
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && cur) closeModal(); });
 
+// guest count: tap a number, or − / +, typing still works for big groups
+function paxField(id, v) {
+  return `<div class="paxpick" data-for="${id}">
+    <div class="paxstep"><button type="button" class="paxbtn" data-step="-1" aria-label="ลดจำนวนคน">−</button>
+      <input id="${id}" type="number" min="1" inputmode="numeric" placeholder="เช่น 4" value="${esc(v)}">
+      <button type="button" class="paxbtn" data-step="1" aria-label="เพิ่มจำนวนคน">+</button></div>
+    <div class="paxchips">${[1, 2, 3, 4, 5, 6, 8, 10].map(n => `<button type="button" data-n="${n}" class="${String(v) === String(n) ? 'on' : ''}">${n}</button>`).join('')}</div></div>`;
+}
+function bindPax() {
+  document.querySelectorAll('.paxpick').forEach(box => {
+    const inp = $(box.dataset.for);
+    const put = n => {
+      inp.value = n; inp.dispatchEvent(new Event('input'));
+      box.querySelectorAll('[data-n]').forEach(b => b.classList.toggle('on', b.dataset.n === String(n)));
+    };
+    box.querySelectorAll('[data-n]').forEach(b => b.onclick = () => put(Number(b.dataset.n)));
+    box.querySelectorAll('[data-step]').forEach(b => b.onclick = () => put(Math.max(1, (Number(inp.value) || 0) + Number(b.dataset.step))));
+    inp.addEventListener('input', () => box.querySelectorAll('[data-n]').forEach(b => b.classList.toggle('on', b.dataset.n === inp.value)));
+  });
+}
+
 let orderSeen = null; // IntersectionObserver for the order card (phone floating bars)
+let payOpen = false; // floating pay menu open
+// a tap anywhere else closes the pay menu
+document.addEventListener('click', e => {
+  if (!payOpen || e.target.closest('.paybar')) return;
+  payOpen = false;
+  const bar = document.querySelector('.osheet .paybar');
+  if (bar) { bar.classList.remove('open'); $('payToggle').setAttribute('aria-expanded', 'false'); }
+});
 function renderModal() {
   const t = S.tables.find(x => x.id === cur);
   if (!t) return closeModal();
@@ -49,7 +79,7 @@ function renderModal() {
     b.innerHTML = `<div class="card openform">
       <h2>เปิดโต๊ะ</h2>
       <div class="row">
-        <div><label>จำนวนลูกค้า (คน)</label><input id="oPax" type="number" min="1" inputmode="numeric" placeholder="เช่น 4" value="${esc(opening.pax)}"></div>
+        <div><label for="oPax">จำนวนลูกค้า (คน)</label>${paxField('oPax', opening.pax)}</div>
         ${isOwner() ? `<div><label>วัน-เวลาเปิดโต๊ะ <small class="muted">(เว้นว่าง = ตอนนี้)</small></label>${calField('oOpened', opening.opened, { time: true, empty: 'เวลาตอนนี้' })}</div>` : ''}
       </div>
       <div class="chips" role="radiogroup">
@@ -63,13 +93,14 @@ function renderModal() {
       <h2>${t.status === 'resv' ? 'ข้อมูลการจอง' : 'จองโต๊ะ'}</h2>
       <div class="row">
         <div><label>วัน-เวลา</label>${calField('rTime', resvTime || String(r.time || nowLocal()).replace(' ', 'T').slice(0, 16), { time: true, future: true })}</div>
-        <div><label>จำนวนคน</label><input id="rPax" type="number" min="1" value="${esc(r.pax)}"></div>
+        <div><label for="rPax">จำนวนคน</label>${paxField('rPax', r.pax)}</div>
       </div>
       <div class="actions">
         <button class="btn" id="rSave">${t.status === 'resv' ? 'บันทึกการจอง' : 'จองโต๊ะ'}</button>
         ${t.status === 'resv' ? '<button class="btn danger" id="rCancel">ยกเลิกการจอง</button>' : ''}
       </div></div>`;
     $('oPax').oninput = e => { opening.pax = e.target.value; };
+    bindPax();
     if ($('oOpened')) $('oOpened').oninput = e => { opening.opened = e.target.value; };
     b.querySelectorAll('[data-ta]').forEach(x => x.onclick = () => { opening.takeaway = x.dataset.ta === '1'; renderModal(); });
     $('rTime').oninput = e => { resvTime = e.target.value; };
@@ -182,10 +213,13 @@ function renderModal() {
         </div>
       </section>
 
-      <div class="paybar">
+      <div class="paybar${payOpen ? ' open' : ''}">
+        <div class="paymenu" id="payMenu">
         <button class="btn ok lg" id="pay" ${billable && (payMethod !== 'mixed' || mixQr) ? '' : 'disabled'}>${icon('printer')}<span>ชำระ + พิมพ์บิล<b>฿${baht(c.total)}</b></span></button>
         <button class="btn ghost lg" id="payNoPrint" ${billable && (payMethod !== 'mixed' || mixQr) ? '' : 'disabled'}>${icon('check')}<span>ปิดโต๊ะ<small>ไม่พิมพ์บิล</small></span></button>
         <button class="btn gold lg" id="preview" ${billable ? '' : 'disabled'}>${icon('receipt')}<span>เช็คบิล<small>${t.checked ? 'พิมพ์อีกครั้ง' : 'พิมพ์ให้ลูกค้า'}</small></span></button>
+        </div>
+        <button class="paytoggle" id="payToggle" type="button" aria-expanded="${payOpen}" aria-controls="payMenu">${icon('coins')}<span>ชำระเงิน<b>฿${baht(c.total)}</b></span><i class="paycaret" aria-hidden="true"></i></button>
       </div>
     </div></div>
     <button class="jump" id="jump" type="button" aria-label="ดูรายการ / ชำระเงิน">${icon('cart')}<span class="jn">${itemsN}</span><b>฿${baht(c.total)}</b></button>`;
@@ -288,6 +322,8 @@ function renderModal() {
     const d = await act('pay', { table: t.id, method: payMethod, cash, transfer, expect: c.total, date: isOwner() ? payAt : '', slip: payMethod === 'cash' ? '' : slip });
     if (d) { closeModal(); toast(`ชำระเงินแล้ว · ปิดโต๊ะ ${t.name}`); if (print) printBill(d.bill); } else act('state');
   };
+  // the floating pay button opens and closes its menu; it stays open across the re-renders of a sync
+  $('payToggle').onclick = e => { e.stopPropagation(); payOpen = !payOpen; $('payToggle').closest('.paybar').classList.toggle('open', payOpen); $('payToggle').setAttribute('aria-expanded', payOpen); };
   $('pay').onclick = () => pay(true);
   $('payNoPrint').onclick = () => pay(false);
   if ($('cancelOpen')) $('cancelOpen').onclick = async () => { if (await act('cancel_open', { table: t.id })) { closeModal(); toast(`ยกเลิกเปิดโต๊ะ ${t.name} แล้ว`); } };

@@ -838,6 +838,14 @@ try {
             q('INSERT INTO dining_tables (name, sort, qr_token) SELECT ?, COALESCE(MAX(sort), 0) + 1, ? FROM dining_tables', [$name, bin2hex(random_bytes(8))]);
         });
         break;
+    case 'bt_log':
+        // printer diagnostics from btprint.js: lines go to the Apache error log (docker logs), nothing is stored
+        need();
+        $who = $me['username'] ?? '?';
+        foreach (array_slice(is_array($in['lines'] ?? null) ? $in['lines'] : [], 0, 50) as $l) {
+            error_log('BTLOG ' . $who . ' ' . preg_replace('/[\x00-\x1f]/u', ' ', mb_substr((string)$l, 0, 500)));
+        }
+        out(['ok' => true]);
     case 'table_rename':
         need('settings');
         tx(function () use ($in) {

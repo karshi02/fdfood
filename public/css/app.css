@@ -392,3 +392,11 @@ main > section > .row label, main > section > h2, main > section > p.muted { col
 .linkbtn { background: none; border: 0; padding: 0; font: inherit; color: var(--brand); text-decoration: underline; cursor: pointer; }
 .bv-sheet { max-width: 560px; }
 .bv-sum { margin-top: 10px; }
+
+/* printer panel: the diagnostic log */
+.prlogbox { margin-top: 14px; }
+.prlogbox summary { min-height: 44px; display: flex; align-items: center; font-weight: 600; cursor: pointer; }
+.prlog { max-height: 40vh; overflow: auto; margin: 6px 0 8px; padding: 10px; border-radius: 10px; background: #1b070a; color: #f3e6e0;
+  font: 12.5px/1.55 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+.prlog span { color: #9c8084; }
+.prlog .ok { color: #4ade80; } .prlog .bad { color: #f87171; }

@@ -7,13 +7,18 @@ function setDashRange(f, t) { $('dFrom').value = f; $('dTo').value = t; $('dRang
 function setPreset(p) {
   const now = new Date(), y = now.getFullYear(), m = now.getMonth();
   let from = now, to = now;
-  if (p === '7' || p === '30') from = new Date(y, m, now.getDate() - Number(p) + 1);
+  if (p === '1' || p === '7' || p === '30') from = new Date(y, m, now.getDate() - Number(p) + 1);
   if (p === 'month') from = new Date(y, m, 1);
   if (p === 'lastmonth') { from = new Date(y, m - 1, 1); to = new Date(y, m, 0); }
   dashPreset = p; setDashRange(dayKey(from), dayKey(to));
   loadDash();
 }
-$('dRange').onclick = () => pickRange($('dFrom').value, $('dTo').value, (f, t) => { dashPreset = ''; setDashRange(f, t); loadDash(); });
+$('dRange').onclick = () => pickRange($('dFrom').value, $('dTo').value, (f, t) => {
+  const now = new Date(), today = dayKey(now), ago = n => dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - n));
+  const first = dayKey(new Date(now.getFullYear(), now.getMonth(), 1));
+  dashPreset = t !== today ? '' : f === today ? '1' : f === ago(6) ? '7' : f === ago(29) ? '30' : f === first ? 'month' : '';
+  setDashRange(f, t); loadDash();
+});
 async function loadDash() {
   if (!$('dFrom').value) setDashRange(dayKey(Date.now() - 6 * 864e5), dayKey(Date.now()));
   const d = await act(`dash&from=${$('dFrom').value}&to=${$('dTo').value}`);
@@ -65,7 +70,10 @@ function renderDash() {
     $('eSubmit').textContent = 'บันทึกการแก้ไข'; $('eAmt').focus();
   });
   $('expBody').querySelectorAll('[data-edel]').forEach(b => b.onclick = async () => {
-    if (confirm('ลบรายจ่ายนี้?') && await act('expense_del', { id: Number(b.dataset.edel) })) { loadDash(); toast('ลบรายจ่ายแล้ว'); }
+    if (confirm('ลบรายจ่ายนี้?') && await act('expense_del', { id: Number(b.dataset.edel) })) {
+      if ($('eId').value === b.dataset.edel) resetExpForm();
+      loadDash(); toast('ลบรายจ่ายแล้ว');
+    }
   });
 }
 function renderDashChart(days) {
@@ -90,6 +98,7 @@ function renderDashChart(days) {
     if (i % every === 0) svg += `<text x="${cx}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--muted)">${thDay(x.k)}</text>`;
     svg += `<rect x="${L + slot * i}" y="${T}" width="${slot}" height="${ph}" fill="transparent" data-i="${i}"/>`;
   });
+  requestAnimationFrame(() => { $('dChart').scrollLeft = $('dChart').scrollWidth; });
   $('dChart').innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="กราฟรายรับรายจ่ายรายวัน">${svg}</svg><div class="tip hidden"></div>`;
   const tip = $('dChart').querySelector('.tip');
   $('dChart').querySelectorAll('rect[data-i]').forEach(r => {
@@ -137,19 +146,21 @@ function renderDashTop(inc, exp, net) {
       <span class="dh-date">${new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })}</span></div>
     <button class="dh-now" type="button" data-go="tables"><span class="dh-ic">${icon('clock')}</span>
       <span><small>โต๊ะตอนนี้</small><b>${now}</b></span>${icon('next')}</button>`;
+  // open tables are money of right now: the collected share only means something when the range includes today
+  const today = dayKey(Date.now()), withToday = dash.from <= today && dash.to >= today;
   const paidPct = inc + due > 0 ? Math.round(inc / (inc + due) * 100) : 100;
   const tile = (cls, ic, label, v, sub, go) => `<button class="dt ${cls}" type="button" data-go="${go}"><span class="dt-ic">${icon(ic)}</span>
     <span class="dt-l">${label}</span><b class="dt-v money">${v}</b><small>${sub}</small>${icon('next', 'dt-go')}</button>`;
   $('dSum').innerHTML = `<div class="ds-head">${icon('dollar')}<b>ยอดขาย<small>${esc(thRange(dash.from, dash.to))}</small></b>
       <button class="ds-hide" type="button" id="dHide">${icon(dashHide ? 'eye' : 'eyeoff')}<span>${dashHide ? 'แสดง' : 'ซ่อน'}</span></button></div>
     <button class="ds-big" type="button" data-go="report"><b class="money">${money0(inc)}</b><span>บาท</span>${icon('next')}</button>
-    <div class="ds-paid"><span>เก็บเงินได้แล้ว</span><b>${paidPct}%</b></div>
-    <div class="ds-bar"><span style="width:${paidPct}%"></span></div>
+    ${withToday ? `<div class="ds-paid"><span>เก็บเงินได้แล้ว (รวมโต๊ะที่เปิดอยู่)</span><b class="money">${paidPct}%</b></div>
+    <div class="ds-bar"><span style="width:${paidPct}%"></span></div>` : ''}
     <div class="ds-tiles">
       ${tile('ok', 'check', 'รับเงินแล้ว', money0(inc), 'บาท', 'report')}
       ${tile('bad', 'receipt', 'รายจ่าย', money0(exp), `${dash.expenses.length} รายการ`, 'exp')}
-      ${tile('due', 'clock', 'ค้างรับ', money0(due), `${busy.length} โต๊ะที่เปิดอยู่`, 'tables')}
-      ${tile(net < 0 ? 'bad' : 'ok', 'trend', 'กำไรสุทธิ', (net < 0 ? '-' : '') + money0(Math.abs(net)), inc ? `อัตรากำไร ${(net / inc * 100).toFixed(1)}%` : 'บาท', 'days')}
+      ${tile('due', 'clock', 'ค้างรับตอนนี้', money0(due), `${busy.length} โต๊ะที่เปิดอยู่`, 'tables')}
+      ${tile(net < 0 ? 'bad' : 'ok', 'trend', 'กำไรสุทธิ', (net < 0 ? '-' : '') + money0(Math.abs(net)), inc ? `อัตรากำไร <span class="money">${(net / inc * 100).toFixed(1)}%</span>` : 'บาท', 'days')}
     </div>`;
   $('tab-dash').classList.toggle('hidemoney', dashHide);
   $('dHide').onclick = () => { dashHide = !dashHide; try { localStorage.setItem('dashHide', dashHide ? '1' : '0'); } catch {} renderDashTop(inc, exp, net); };
