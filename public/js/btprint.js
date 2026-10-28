@@ -287,6 +287,7 @@ const BT = (() => {
     if (t.includes('adapter') || t.includes('turned off') || t.includes('powered off')) return 'บลูทูธของเครื่องยังปิดอยู่ — เปิดบลูทูธแล้วลองใหม่';
     if (t.includes('permission') || t.includes('denied')) return 'Chrome ยังไม่ได้สิทธิ์ใช้บลูทูธ — เปิดสิทธิ์ "อุปกรณ์ใกล้เคียง" และ "ตำแหน่ง" ให้แอป Chrome';
     if (t.includes('secure context') || t.includes('https')) return 'ต้องเปิดผ่าน https (หรือ localhost) ถึงจะต่อบลูทูธได้';
+    if (t.includes('user gesture')) return 'กดพิมพ์อีกครั้ง แล้วเลือกเครื่องพิมพ์ในหน้าต่างที่ขึ้นมา';
     if (t.includes('no devices found') || t.includes('chooser')) return 'ไม่เจอเครื่องพิมพ์ — เช็กว่าเปิดเครื่อง อยู่ใกล้ และไม่ได้ต่อค้างกับเครื่องอื่น';
     return `ต่อเครื่องพิมพ์ไม่สำเร็จ — ${why}`;
   }
@@ -718,9 +719,11 @@ const BT = (() => {
     setKitchen(on) { save(KEY.kitchen, on ? '1' : '0'); set({ kitchen: on }); },
     setVia(via) { save(KEY.via, via); set({ via, msg: via === 'rawbt' ? 'ใช้แอป RawBT — กดทดสอบพิมพ์ได้เลย' : '', bad: false }); },
     test: () => printBytes(raster(drawTest()), true),
-    printBill: async (b, isPreview) => printBytes(raster(await drawBill(b, isPreview)), false),
-    printKitchen: (name, items) => printBytes(raster(drawKitchen(name, items)), false),
-    printDay: d => printBytes(raster(drawDay(d)), false),
+    // prompt: a remembered printer reconnects silently; if Chrome lost the permission the chooser opens
+    // in the same tap and the job prints right after, instead of failing over to the browser dialog
+    printBill: async (b, isPreview) => printBytes(raster(await drawBill(b, isPreview)), true),
+    printKitchen: (name, items) => printBytes(raster(drawKitchen(name, items)), true),
+    printDay: d => printBytes(raster(drawDay(d)), true),
     preview: async b => drawBill(b, false),
   };
 })();
