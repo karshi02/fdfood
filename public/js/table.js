@@ -320,10 +320,11 @@ function renderModal() {
     if (pendingQty && !confirm('มีรายการยังไม่ส่งครัว — ชำระต่อเลย?')) return;
     if (!confirm(`ยืนยันชำระ ${transfer !== null ? `เงินสด ฿${baht(cashDue())} + โอน ฿${baht(transfer)} รวม` : METHODS[payMethod]} ฿${baht(c.total)}${payAt ? ' ลงวันที่ ' + payAt.replace('T', ' ') : ''} และปิดโต๊ะ?`)) return;
     const d = await act('pay', { table: t.id, method: payMethod, cash, transfer, expect: c.total, date: isOwner() ? payAt : '', slip: payMethod === 'cash' ? '' : slip });
-    if (d) { closeModal(); toast(`ชำระเงินแล้ว · ปิดโต๊ะ ${t.name}`); if (print) printBill(d.bill); } else act('state');
+    if (d) { closeModal(); playPaid(); celebrate(); toast(`ชำระเงินแล้ว · ปิดโต๊ะ ${t.name}`); if (print) printBill(d.bill); } else act('state');
   };
   // the floating pay button opens and closes its menu; it stays open across the re-renders of a sync
   $('payToggle').onclick = e => { e.stopPropagation(); payOpen = !payOpen; $('payToggle').closest('.paybar').classList.toggle('open', payOpen); $('payToggle').setAttribute('aria-expanded', payOpen); };
+  preloadPaid();
   $('pay').onclick = () => pay(true);
   $('payNoPrint').onclick = () => pay(false);
   if ($('cancelOpen')) $('cancelOpen').onclick = async () => { if (await act('cancel_open', { table: t.id })) { closeModal(); toast(`ยกเลิกเปิดโต๊ะ ${t.name} แล้ว`); } };

@@ -71,3 +71,52 @@ function playAlert(value, files = [], times = 3, gap = 0.5) {
   };
   next();
 }
+
+/* ---------- bill paid: the till's kaching, then a Thai voice says "ชำระเงินสำเร็จ" (from POS-mongky) ---------- */
+// on or off per device: the cashier's phone wants it, a waiter's may not. On unless turned off here
+const PAID_KEY = 'fd.paidSound';
+const paidSoundOn = () => { try { return localStorage.getItem(PAID_KEY) !== '0'; } catch { return true; } };
+const setPaidSound = on => { try { localStorage.setItem(PAID_KEY, on ? '1' : '0'); } catch { /* private mode */ } };
+let paidVoice = null;
+// fetched and decoded once; a failed fetch is tried again next time
+function loadPaidVoice() {
+  return paidVoice = paidVoice || fetch('sounds/paid-th.wav')
+    .then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status)))
+    .then(b => actx().decodeAudioData(b))
+    .catch(() => { paidVoice = null; return null; });
+}
+// warm it up while the pay sheet is open, so the voice plays the moment the bill closes
+const preloadPaid = () => { if (paidSoundOn()) loadPaidVoice(); };
+function playPaid() {
+  if (!paidSoundOn()) return;
+  try {
+    const c = actx();
+    if (c.state === 'suspended') c.resume();
+    BUILTIN.kaching();
+    loadPaidVoice().then(buf => {
+      if (!buf) return;
+      const src = c.createBufferSource(), g = c.createGain();
+      g.gain.value = 1.6;
+      src.buffer = buf;
+      src.connect(g).connect(c.destination);
+      src.start(c.currentTime + 0.45);
+    });
+  } catch { /* no audio on this device */ }
+}
+
+// a one-shot confetti burst from the middle of the screen; decorative, skipped under reduced motion
+function celebrate(pieces = 26) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const COLORS = ['#ffd600', '#ff6b00', '#17a34a', '#2563eb', '#e23b3b', '#a855f7'];
+  const box = document.createElement('div');
+  box.className = 'confetti'; box.setAttribute('aria-hidden', 'true');
+  for (let i = 0; i < pieces; i++) {
+    const a = i / pieces * Math.PI * 2 + Math.random() * 0.5, dist = 80 + Math.random() * 150, w = 6 + Math.random() * 5;
+    const p = document.createElement('span');
+    p.style.cssText = `--x:${Math.round(Math.cos(a) * dist)}px;--y:${Math.round(Math.sin(a) * dist - 30)}px;--r:${Math.round(Math.random() * 720 - 360)}deg;`
+      + `animation-delay:${(Math.random() * 0.12).toFixed(2)}s;background:${COLORS[i % COLORS.length]};width:${w}px;height:${w * 1.4}px`;
+    box.appendChild(p);
+  }
+  document.body.appendChild(box);
+  setTimeout(() => box.remove(), 1400);
+}

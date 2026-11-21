@@ -149,6 +149,14 @@ async function flipSwitch(el, key, onMsg, offMsg) {
   if (d) toast(on ? onMsg : offMsg); else el.setAttribute('aria-checked', !on);
 }
 $('sPin').onclick = () => flipSwitch($('sPin'), 'qr_pin', 'ลูกค้าต้องใส่ PIN แล้ว', 'ปิดการใส่ PIN แล้ว');
+// per device, not saved to the shop: kept in this browser only
+$('sPaid').setAttribute('aria-checked', paidSoundOn());
+$('sPaid').onclick = () => {
+  const on = !paidSoundOn();
+  setPaidSound(on); $('sPaid').setAttribute('aria-checked', on);
+  if (on) playPaid();
+  toast(on ? 'เปิดเสียงตอนรับเงินบนเครื่องนี้แล้ว' : 'ปิดเสียงตอนรับเงินบนเครื่องนี้แล้ว');
+};
 $('sOpenOnly').onclick = () => flipSwitch($('sOpenOnly'), 'qr_open_only', 'สั่งเองได้เฉพาะโต๊ะที่เปิด QR ให้', 'ทุกโต๊ะที่มีลูกค้าสั่งเองได้');
 
 /* ---------- tables: add one or a run (26-30), rename in place, delete free ones ---------- */
