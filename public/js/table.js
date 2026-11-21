@@ -5,21 +5,24 @@
 // draft: the order sheet is showing for a table that isn't open yet; the first dish opens it on the server
 // opening: guests, dine-in/takeaway and (owner only) the open time, sent along with the first dish
 // orderAt / payAt: the owner's back-dated order and payment times; '' means now
-// slip: photo of the customer's transfer slip (data: URL), optional; mixQr: the mixed amounts were confirmed, show the QR
-let cur = null, curCat = '', curQ = '', payMethod = 'cash', cashIn = '', xferIn = '', resvTime = '', draft = false, slip = '', mixQr = false;
+// slip: photo of the customer's transfer slip (data: URL), optional
+let cur = null, curCat = '', curQ = '', payMethod = 'cash', cashIn = '', xferIn = '', resvTime = '', draft = false, slip = '';
 let opening = { pax: '', takeaway: false, opened: '' }, orderAt = '', payAt = '', resvPax = '';
+// payView: the pay screen is showing instead of the order (as in POS-mongky); paidInfo: the "paid" screen after it
+// paying: a pay request is in flight, so a second tap can't send another one
+let payView = false, paidInfo = null, paying = false;
 // datetime-local wants local time; toISOString() alone is UTC, 7 hours behind in Bangkok
 const nowLocal = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 // what every dish carries: it opens the table if it's the first one (the server ignores the opening fields otherwise)
 const dishExtra = () => ({ pax: Number(opening.pax) || null, takeaway: opening.takeaway ? 1 : 0, opened: isOwner() ? opening.opened : '', at: isOwner() ? orderAt : '' });
 function openTable(id, asDraft) {
-  cur = id; draft = !!asDraft; curCat = ''; curQ = ''; payMethod = 'cash'; cashIn = ''; xferIn = ''; resvTime = ''; orderAt = ''; payAt = ''; slip = ''; mixQr = false; resvPax = '';
+  cur = id; draft = !!asDraft; curCat = ''; curQ = ''; payMethod = 'cash'; cashIn = ''; xferIn = ''; resvTime = ''; orderAt = ''; payAt = ''; slip = ''; resvPax = ''; payView = false; paidInfo = null;
   const t = S.tables.find(x => x.id === id);
   opening = { pax: t && t.resv ? String(t.resv.pax || '') : '', takeaway: false, opened: '' };
   $('modal').classList.remove('hidden'); renderModal();
 }
 function closeModal() {
-  payOpen = false;
+  payView = false; paidInfo = null;
   // leaving an open table with nothing ordered frees it again; quiet, since another device may have just added a dish
   const t = S.tables.find(x => x.id === cur);
   if (t && t.status === 'busy' && !t.order.length && !t.guestOpen) fetch('api.php?a=cancel_open', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ table: t.id }) })
@@ -47,18 +50,10 @@ function bindPax() {
 }
 
 let orderSeen = null; // IntersectionObserver for the order card (phone floating bars)
-let payOpen = false; // floating pay menu open
-// a tap anywhere else closes the pay menu
-document.addEventListener('click', e => {
-  if (!payOpen || e.target.closest('.paybar')) return;
-  payOpen = false;
-  const bar = document.querySelector('.osheet .paybar');
-  if (bar) { bar.classList.remove('open'); $('payToggle').setAttribute('aria-expanded', 'false'); }
-});
 function renderModal() {
   const t = S.tables.find(x => x.id === cur);
   if (!t) return closeModal();
-  const stLabel = t.status === 'free' ? 'ว่าง' : t.status === 'resv' ? 'จองไว้' : t.checked ? 'รอชำระ' : 'กำลังทาน';
+  const stLabel = paidInfo ? 'ชำระแล้ว' : t.status === 'free' ? 'ว่าง' : t.status === 'resv' ? 'จองไว้' : t.checked ? 'รอชำระ' : 'กำลังทาน';
   const stCls = t.status === 'busy' && t.checked ? 'checked' : t.status;
   $('mdTitle').innerHTML = `<button class="mback" id="mdBack" type="button" title="กลับ">${icon('back')}</button>
     ${icon('table', 'mtico')}<span class="mtt"><b>โต๊ะ ${esc(t.name)}</b><small class="mstat ${stCls}"><i></i>${stLabel}</small></span>
@@ -69,6 +64,11 @@ function renderModal() {
   $('mdBack').onclick = closeModal;
   if ($('move')) $('move').onclick = () => moveTable(t);
   const b = $('mdBody');
+  b.onclick = null;
+  if (paidInfo) return renderPaid(b);
+  // someone else closed the table meanwhile: back to the normal sheet
+  if (payView && t.status === 'busy' && t.order.length) return renderPay(t, b);
+  payView = false;
 
   if (t.status !== 'busy' && !draft) {
     const r = t.resv || { time: '', pax: 2 };
@@ -128,14 +128,13 @@ function renderModal() {
   const c = calc(t.order, t.discount);
   const pendingQty = t.order.reduce((a, i) => a + Math.max(0, i.qty - i.sent), 0);
   const has = t.order.length > 0;
-  const ids = waitIds(), wait = hasWait(t, ids), billable = has && !wait;
+  const ids = waitIds(), wait = hasWait(t, ids);
   const itemsN = t.order.reduce((a, i) => a + i.qty, 0);
   const catOf = (id, name) => { const m = S.menu.find(x => x.id === id); return (m ? m.cat : '') + ' ' + name; };
   // menu photo when the dish has one, else a big category icon on a dark plate
   const thumb = (img, cat, cls) => img
     ? `<span class="${cls} photo"><img src="${esc(img)}" alt="" loading="lazy"></span>`
     : `<span class="${cls}">${icon(catIcon(cat))}</span>`;
-  const MICON = { cash: 'bill', transfer: 'qr', other: 'dots', mixed: 'coins' };
   // guests / dine-in or takeaway: the table's own once open, the open form's while still a draft
   const g = t.status === 'busy' ? { pax: t.pax, takeaway: t.takeaway } : { pax: Number(opening.pax) || null, takeaway: opening.takeaway };
   const guests = [g.pax ? g.pax + ' คน' : '', g.takeaway ? 'สั่งกลับบ้าน' : 'ทานที่ร้าน'].filter(Boolean).join(' · ');
@@ -195,32 +194,11 @@ function renderModal() {
 
       <div class="ototal">${icon('coins')}<span>ยอดสุทธิ</span><b>฿${baht(c.total)}</b></div>
 
-      <section class="osec">
-        <div class="osec-h">${icon('wallet')}<span>ช่องทางการชำระเงิน</span></div>
-        <div class="osec-b">
-          ${isOwner() ? `<div class="ownat"><label>วัน-เวลาชำระ <small class="muted">(เว้นว่าง = ตอนนี้)</small></label>${calField('payAt', payAt, { time: true, empty: 'เวลาตอนนี้' })}</div>` : ''}
-          <div class="ptiles">${[...PAY_METHODS, 'mixed'].map(k => `<button class="ptile ${k === payMethod ? 'on' : ''}" data-m="${k}" type="button">${icon(MICON[k])}<span>${METHODS[k]}</span></button>`).join('')}</div>
-          ${payMethod === 'mixed' ? `<div class="row">
-              <div><label>ยอดโอน (บาท)</label><input id="xfer" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0" value="${esc(xferIn)}"></div>
-              <div><label>เงินสดที่ต้องรับ</label><input id="cashDue" readonly placeholder="0.00"></div></div>` : ''}
-          ${payMethod === 'cash' || payMethod === 'mixed' ? `<div class="row">
-              <div><label>รับเงิน (บาท)</label><input id="cash" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0" value="${esc(cashIn)}"></div>
-              <div><label>เงินทอน</label><input id="change" readonly placeholder="0.00"></div></div>
-            <div class="cashq">${[100, 500, 1000].map(n => `<button class="chip" data-cash="${n}" type="button">${n.toLocaleString('th-TH')}</button>`).join('')}<button class="chip exact" data-cash="${payMethod === 'cash' ? c.total : ''}" type="button">พอดี</button></div>` : ''}
-          ${payMethod === 'mixed' && !mixQr ? `<button class="btn brand mixok" id="mixOk" type="button">ยืนยันยอด แล้วแสดง QR ให้ลูกค้าโอน</button>` : ''}
-          ${payMethod === 'transfer' || (payMethod === 'mixed' && mixQr) ? payPanel(payMethod === 'mixed' ? r2(Number(xferIn) || 0) : c.total) : ''}
-          ${has || t.status !== 'busy' ? '' : `<button class="voidrow" id="cancelOpen" type="button">${icon('close')}<span>ยกเลิกเปิดโต๊ะ</span>${icon('next')}</button>`}
-          ${has && can('void') ? `<button class="voidrow" id="voidTable" type="button">${icon('receipt')}<span>ยกเลิกบิล / ปิดโต๊ะ (ไม่เก็บเงิน)</span>${icon('next')}</button>` : ''}
-        </div>
-      </section>
+      ${has || t.status !== 'busy' ? '' : `<button class="voidrow" id="cancelOpen" type="button">${icon('close')}<span>ยกเลิกเปิดโต๊ะ</span>${icon('next')}</button>`}
+      ${has && can('void') ? `<button class="voidrow" id="voidTable" type="button">${icon('receipt')}<span>ยกเลิกบิล / ปิดโต๊ะ (ไม่เก็บเงิน)</span>${icon('next')}</button>` : ''}
 
-      <div class="paybar${payOpen ? ' open' : ''}">
-        <div class="paymenu" id="payMenu">
-        <button class="btn ok lg" id="pay" ${billable && (payMethod !== 'mixed' || mixQr) ? '' : 'disabled'}>${icon('printer')}<span>ชำระ + พิมพ์บิล<b>฿${baht(c.total)}</b></span></button>
-        <button class="btn ghost lg" id="payNoPrint" ${billable && (payMethod !== 'mixed' || mixQr) ? '' : 'disabled'}>${icon('check')}<span>ปิดโต๊ะ<small>ไม่พิมพ์บิล</small></span></button>
-        <button class="btn gold lg" id="preview" ${billable ? '' : 'disabled'}>${icon('receipt')}<span>เช็คบิล<small>${t.checked ? 'พิมพ์อีกครั้ง' : 'พิมพ์ให้ลูกค้า'}</small></span></button>
-        </div>
-        <button class="paytoggle" id="payToggle" type="button" aria-expanded="${payOpen}" aria-controls="payMenu">${icon('coins')}<span>ชำระเงิน<b>฿${baht(c.total)}</b></span><i class="paycaret" aria-hidden="true"></i></button>
+      <div class="paybar">
+        <button class="paytoggle" id="payOpen" type="button" ${has ? '' : 'disabled'}>${icon('coins')}<span>เก็บเงิน<b>฿${baht(c.total)}</b></span><i class="paycaret next" aria-hidden="true"></i></button>
       </div>
     </div></div>
     <button class="jump" id="jump" type="button" aria-label="ดูรายการ / ชำระเงิน">${icon('cart')}<span class="jn">${itemsN}</span><b>฿${baht(c.total)}</b></button>`;
@@ -231,26 +209,15 @@ function renderModal() {
   if ('IntersectionObserver' in window) {
     orderSeen = new IntersectionObserver(([e]) => {
       if ($('jump')) $('jump').classList.toggle('off', e.isIntersecting);
-      if ($('pay')) $('pay').closest('.paybar').classList.toggle('show', e.isIntersecting);
+      if ($('payOpen')) $('payOpen').closest('.paybar').classList.toggle('show', e.isIntersecting);
     }, { threshold: 0 });
     orderSeen.observe($('orderCard'));
   }
 
   b.querySelectorAll('[data-cat]').forEach(x => x.onclick = () => { curCat = x.dataset.cat; renderModal(); });
-  b.querySelectorAll('[data-m]').forEach(x => x.onclick = () => { payMethod = x.dataset.m; mixQr = false; renderModal(); });
-  if ($('mixOk')) $('mixOk').onclick = () => {
-    const x = Number($('xfer').value) || 0;
-    if (!(x > 0 && x < c.total)) return alert('ใส่ยอดโอนมากกว่า 0 และน้อยกว่ายอดสุทธิ (ถ้าโอนทั้งหมด เลือก "โอน")');
-    xferIn = $('xfer').value; mixQr = true; renderModal();
-  };
-  if ($('slipBtn')) $('slipBtn').onclick = async () => {
-    const f = await pickFile('image/*'); if (!f) return;
-    try { slip = await shrinkImage(f, 1000); renderModal(); } catch { alert('เปิดรูปนี้ไม่ได้'); }
-  };
-  if ($('slipDel')) $('slipDel').onclick = () => { slip = ''; renderModal(); };
+  $('payOpen').onclick = () => { payView = true; renderModal(); $('mdBody').scrollTop = 0; document.querySelector('.modal').scrollTop = 0; };
   b.querySelectorAll('[data-add]').forEach(x => x.onclick = () => act('item_add', { table: t.id, menu: Number(x.dataset.add), ...dishExtra() }));
   if ($('orderAt')) $('orderAt').oninput = e => { orderAt = e.target.value; };
-  if ($('payAt')) $('payAt').oninput = e => { payAt = e.target.value; };
   b.querySelectorAll('[data-q]').forEach(x => x.onclick = () => {
     const i = t.order.find(o => o.id == x.dataset.q), d = Number(x.dataset.d);
     if (d < 0 && i.qty <= i.sent && !confirm(`"${i.name}" ส่งครัวไปแล้ว ยืนยันลด?`)) return;
@@ -284,55 +251,172 @@ function renderModal() {
     const d = await act('kitchen', { table: t.id });
     if (d && d.pending.length) printKitchen(t.name, d.pending);
   };
-  if ($('disc')) $('disc').onclick = () => {
-    const v = prompt('ส่วนลด: พิมพ์ตัวเลข = บาท, ลงท้าย % = เปอร์เซ็นต์ (เช่น 50 หรือ 10%) — เว้นว่างเพื่อลบ', t.discount ? t.discount.value + (t.discount.type === 'pct' ? '%' : '') : '');
-    if (v === null) return;
-    const n = parseFloat(v);
-    if (v.trim() && !(n > 0)) return alert('ส่วนลดต้องเป็นตัวเลขมากกว่า 0 (เว้นว่างเพื่อลบส่วนลด)');
-    act('discount', { table: t.id, type: v.trim() && n > 0 ? (v.includes('%') ? 'pct' : 'amt') : null, value: n || 0 });
-  };
-  // cash still owed: the whole bill, or for mixed what's left after the transfer
-  const cashDue = () => payMethod === 'mixed' ? r2(c.total - (Number($('xfer').value) || 0)) : c.total;
-  if ($('cash')) {
-    const upd = () => {
-      cashIn = $('cash').value;
-      if ($('xfer')) { xferIn = $('xfer').value; $('cashDue').value = xferIn ? (cashDue() > 0 ? baht(cashDue()) : 'ยอดโอนเกิน') : ''; }
-      const v = Number(cashIn), due = cashDue();
-      $('change').value = cashIn ? (v >= due ? baht(v - due) : 'เงินไม่พอ') : '';
-    };
-    $('cash').oninput = upd;
-    if ($('xfer')) $('xfer').oninput = () => { if (mixQr) { mixQr = false; xferIn = $('xfer').value; return renderModal(); } upd(); };
-    b.querySelectorAll('[data-cash]').forEach(x => x.onclick = () => { $('cash').value = x.dataset.cash || Math.max(0, cashDue()); upd(); });
-    upd();
-  }
-  $('preview').onclick = async () => {
-    if (pendingQty && !confirm('มีรายการยังไม่ส่งครัว — เช็คบิลต่อเลย?')) return;
-    // a failure may mean another device changed the order: reload so the screen shows the new total
-    if (!await act('check_bill', { table: t.id, expect: c.total })) return act('state');
-    toast(`เช็คบิลโต๊ะ ${t.name} ฿${baht(c.total)}`);
-    printBill({ no: null, table: t.name, date: new Date(), items: t.order, ...c,
-    servicePct: S.settings.service, vatPct: S.settings.vat, cash: null }, true);
-  };
-  const pay = async print => {
-    const cash = $('cash') && $('cash').value ? Number($('cash').value) : null;
-    const transfer = payMethod === 'mixed' ? Number($('xfer').value) || 0 : null;
-    if (transfer !== null && !(transfer > 0 && transfer < c.total)) return alert('ใส่ยอดโอนมากกว่า 0 และน้อยกว่ายอดสุทธิ (ถ้าโอนทั้งหมด เลือก "โอน")');
-    if (cash !== null && cash < cashDue()) return alert('รับเงินไม่พอ');
-    if (pendingQty && !confirm('มีรายการยังไม่ส่งครัว — ชำระต่อเลย?')) return;
-    if (!confirm(`ยืนยันชำระ ${transfer !== null ? `เงินสด ฿${baht(cashDue())} + โอน ฿${baht(transfer)} รวม` : METHODS[payMethod]} ฿${baht(c.total)}${payAt ? ' ลงวันที่ ' + payAt.replace('T', ' ') : ''} และปิดโต๊ะ?`)) return;
-    const d = await act('pay', { table: t.id, method: payMethod, cash, transfer, expect: c.total, date: isOwner() ? payAt : '', slip: payMethod === 'cash' ? '' : slip });
-    if (d) { closeModal(); playPaid(); celebrate(); toast(`ชำระเงินแล้ว · ปิดโต๊ะ ${t.name}`); if (print) printBill(d.bill); } else act('state');
-  };
-  // the floating pay button opens and closes its menu; it stays open across the re-renders of a sync
-  $('payToggle').onclick = e => { e.stopPropagation(); payOpen = !payOpen; $('payToggle').closest('.paybar').classList.toggle('open', payOpen); $('payToggle').setAttribute('aria-expanded', payOpen); };
-  preloadPaid();
-  $('pay').onclick = () => pay(true);
-  $('payNoPrint').onclick = () => pay(false);
+  if ($('disc')) $('disc').onclick = () => askDiscount(t);
   if ($('cancelOpen')) $('cancelOpen').onclick = async () => { if (await act('cancel_open', { table: t.id })) { closeModal(); toast(`ยกเลิกเปิดโต๊ะ ${t.name} แล้ว`); } };
-  if ($('voidTable')) $('voidTable').onclick = async () => {
-    if (!confirm(`ยกเลิกบิลโต๊ะ ${t.name} ฿${baht(c.total)} และปิดโต๊ะโดยไม่เก็บเงิน?\nรายการจะถูกบันทึกเป็น "บิลยกเลิก" ในยอดขาย`)) return;
-    if (await act('table_void', { table: t.id })) { closeModal(); toast(`ยกเลิกบิลและปิดโต๊ะ ${t.name} แล้ว`); }
+  if ($('voidTable')) $('voidTable').onclick = () => voidTable(t, c);
+}
+
+function askDiscount(t) {
+  const v = prompt('ส่วนลด: พิมพ์ตัวเลข = บาท, ลงท้าย % = เปอร์เซ็นต์ (เช่น 50 หรือ 10%) — เว้นว่างเพื่อลบ', t.discount ? t.discount.value + (t.discount.type === 'pct' ? '%' : '') : '');
+  if (v === null) return;
+  const n = parseFloat(v);
+  if (v.trim() && !(n > 0)) return alert('ส่วนลดต้องเป็นตัวเลขมากกว่า 0 (เว้นว่างเพื่อลบส่วนลด)');
+  act('discount', { table: t.id, type: v.trim() && n > 0 ? (v.includes('%') ? 'pct' : 'amt') : null, value: n || 0 });
+}
+async function voidTable(t, c) {
+  if (!confirm(`ยกเลิกบิลโต๊ะ ${t.name} ฿${baht(c.total)} และปิดโต๊ะโดยไม่เก็บเงิน?\nรายการจะถูกบันทึกเป็น "บิลยกเลิก" ในยอดขาย`)) return;
+  if (await act('table_void', { table: t.id })) { closeModal(); toast(`ยกเลิกบิลและปิดโต๊ะ ${t.name} แล้ว`); }
+}
+
+/* ---------- pay screen (POS-mongky style): the bill, how they pay, money in, change, one confirm ---------- */
+const MONEY_RE = /^\d{0,9}(\.\d{0,2})?$/;
+const num = v => /\d/.test(v) ? Number(v) : null; // "", "." and "12." while typing are not numbers yet
+// the exact amount, then the next banknote amounts above it, for one-tap cash
+function quickCash(total) {
+  const out = [total];
+  for (const step of [20, 100, 500, 1000]) {
+    const v = Math.ceil(total / step) * step;
+    if (v > total && !out.includes(v)) out.push(v);
+  }
+  return out.sort((a, b) => a - b).slice(0, 4);
+}
+function renderPay(t, b) {
+  const c = calc(t.order, t.discount);
+  const pendingQty = t.order.reduce((a, i) => a + Math.max(0, i.qty - i.sent), 0);
+  const wait = hasWait(t, waitIds());
+  const mixed = payMethod === 'mixed', takesCash = payMethod === 'cash' || mixed;
+  const MICON = { cash: 'bill', transfer: 'qr', other: 'dots', mixed: 'coins' };
+  b.innerHTML = `<div class="payv">
+    <div class="payv-h">
+      <button class="btn ghost" id="pvBack" type="button">${icon('back')}<span>กลับไปรายการ</span></button>
+      <button class="btn ghost" id="preview" type="button" ${wait ? 'disabled' : ''}>${icon('printer')}<span>ใบแจ้งยอด</span></button>
+    </div>
+    ${pendingQty ? `<p class="payv-warn">${icon('cloche')}<span>มี ${pendingQty} รายการยังไม่ส่งครัว</span></p>` : ''}
+    ${wait ? `<p class="payv-warn">${icon('clock')}<span>มีเมนูใหม่รออนุมัติราคา — อนุมัติก่อนเก็บเงิน</span></p>` : ''}
+    <section class="card payv-bill">
+      ${t.order.map(i => `<div class="pl"><span>${esc(i.name)} × ${i.qty}</span><span>฿${baht(i.price * i.qty)}</span></div>`).join('')}
+      <div class="pl sub"><span>รวม</span><span>฿${baht(c.sub)}</span></div>
+      ${c.disc ? `<div class="pl"><span>ส่วนลด${t.discount.type === 'pct' ? ' ' + t.discount.value + '%' : ''}</span><span>-฿${baht(c.disc)}</span></div>` : ''}
+      ${c.service ? `<div class="pl"><span>Service ${S.settings.service}%</span><span>฿${baht(c.service)}</span></div>` : ''}
+      ${c.vat ? `<div class="pl"><span>VAT ${S.settings.vat}%</span><span>฿${baht(c.vat)}</span></div>` : ''}
+      ${can('discount') ? `<button class="btn soft sm payv-disc" id="disc" type="button">${icon('percent')}<span>${t.discount ? 'แก้ส่วนลด' : 'ใส่ส่วนลด'}</span></button>` : ''}
+      <div class="pl total"><span>ยอดสุทธิ</span><b>฿${baht(c.total)}</b></div>
+    </section>
+    ${isOwner() ? `<div class="ownat"><label>วัน-เวลาชำระ <small class="muted">(เว้นว่าง = ตอนนี้)</small></label>${calField('payAt', payAt, { time: true, empty: 'เวลาตอนนี้' })}</div>` : ''}
+    <div class="pmeth" role="radiogroup" aria-label="วิธีชำระ">${[...PAY_METHODS, 'mixed'].map(k => `<button class="pm${k === payMethod ? ' on' : ''}" role="radio" aria-checked="${k === payMethod}" data-m="${k}" type="button">${icon(MICON[k])}<span>${METHODS[k]}</span></button>`).join('')}</div>
+    ${mixed ? `<section class="card payv-sec">
+      <label for="xfer">ยอดโอน</label><input id="xfer" class="bigin" inputmode="decimal" placeholder="0" autocomplete="off" value="${esc(xferIn)}">
+      <p class="payv-err hidden" id="xferErr">ยอดโอนต้องน้อยกว่ายอดสุทธิ ถ้าโอนทั้งหมดให้เลือก "โอน"</p>
+      <div id="mixQr"></div>
+      <p class="payv-due" id="mixDue"></p>
+    </section>` : ''}
+    ${takesCash ? `<section class="card payv-sec">
+      <label for="cash">รับเงินมา</label><input id="cash" class="bigin" inputmode="decimal" autocomplete="off" value="${esc(cashIn)}">
+      <div class="qcash" id="qcash"></div>
+      <div class="payv-change"><span>เงินทอน</span><b id="change">–</b></div>
+    </section>` : ''}
+    ${payMethod === 'transfer' ? `<section class="card payv-sec">${payPanel(c.total)}</section>` : ''}
+    <button class="btn ok payv-go" id="payGo" type="button">ยืนยันรับเงิน ฿${baht(c.total)}</button>
+    <p class="payv-why" id="payWhy" role="status"></p>
+  </div>`;
+
+  // what is left for cash, whether the amounts make a payment, and why not; updated as they type, no re-render
+  let qcFor = null, qrFor = null;
+  const state = () => {
+    const xfer = mixed ? num(xferIn) || 0 : 0;
+    const splitOk = !mixed || (xfer > 0 && xfer < c.total);
+    const due = r2(c.total - xfer);
+    const cash = takesCash ? num(cashIn) : null;
+    const change = cash === null ? null : r2(cash - due);
+    const why = wait ? 'มีเมนูรออนุมัติราคา'
+      : !splitOk ? (xfer ? 'ยอดโอนต้องน้อยกว่ายอดสุทธิ' : 'ใส่ยอดโอน')
+      : takesCash && (change === null || change < 0) ? 'ใส่เงินที่รับมาให้พอกับยอด' : '';
+    return { xfer, splitOk, due, cash, change, why };
   };
+  const upd = () => {
+    const st = state();
+    if ($('cash')) {
+      $('cash').placeholder = baht(st.due);
+      if (qcFor !== st.due) {
+        qcFor = st.due;
+        $('qcash').innerHTML = st.splitOk ? quickCash(st.due).map(v => `<button class="chip${v === st.due ? ' exact' : ''}" data-cash="${v}" type="button">${v === st.due ? 'พอดี' : baht(v).replace(/\.00$/, '')}</button>`).join('') : '';
+      }
+      $('change').textContent = st.change === null ? '–' : st.change < 0 ? `ขาด ฿${baht(-st.change)}` : `฿${baht(st.change)}`;
+      $('change').classList.toggle('short', st.change !== null && st.change < 0);
+    }
+    if (mixed) {
+      $('xferErr').classList.toggle('hidden', st.splitOk || !st.xfer);
+      $('mixDue').textContent = st.splitOk ? `เหลือเงินสด ฿${baht(st.due)}` : '';
+      const qrKey = st.splitOk ? st.xfer : null;
+      if (qrFor !== qrKey) { qrFor = qrKey; $('mixQr').innerHTML = st.splitOk ? payPanel(st.xfer) : ''; }
+    }
+    $('payGo').disabled = paying || !!st.why;
+    $('payGo').textContent = paying ? 'กำลังบันทึก…' : `ยืนยันรับเงิน ฿${baht(c.total)}`;
+    $('payWhy').textContent = paying ? '' : st.why;
+  };
+  // money boxes take digits and one dot, two decimals at most
+  const money = (el, set) => {
+    let last = el.value;
+    el.oninput = () => { if (!MONEY_RE.test(el.value)) el.value = last; last = el.value; set(el.value); upd(); };
+  };
+  if ($('cash')) money($('cash'), v => { cashIn = v; });
+  if ($('xfer')) money($('xfer'), v => { xferIn = v; });
+  b.onclick = async e => {
+    const q = e.target.closest('[data-cash]');
+    if (q) { cashIn = q.dataset.cash; $('cash').value = cashIn; return upd(); }
+    const m = e.target.closest('[data-m]');
+    if (m) { payMethod = m.dataset.m; slip = ''; qrFor = null; return renderModal(); }
+    if (e.target.closest('#slipBtn')) {
+      const f = await pickFile('image/*'); if (!f) return;
+      try { slip = await shrinkImage(f, 1000); renderModal(); } catch { alert('เปิดรูปนี้ไม่ได้'); }
+    }
+    if (e.target.closest('#slipDel')) { slip = ''; renderModal(); }
+  };
+  $('pvBack').onclick = () => { payView = false; renderModal(); };
+  if ($('disc')) $('disc').onclick = () => askDiscount(t);
+  if ($('payAt')) $('payAt').oninput = e => { payAt = e.target.value; };
+  $('preview').onclick = async () => {
+    if (!await act('check_bill', { table: t.id, expect: c.total })) return act('state');
+    toast(`ใบแจ้งยอดโต๊ะ ${t.name} ฿${baht(c.total)}`);
+    printBill({ no: null, table: t.name, date: new Date(), items: t.order, ...c,
+      servicePct: S.settings.service, vatPct: S.settings.vat, cash: null }, true);
+  };
+  $('payGo').onclick = async () => {
+    const st = state();
+    if (paying || st.why) return;
+    paying = true; upd();
+    const d = await act('pay', { table: t.id, method: payMethod, cash: st.cash, transfer: mixed ? st.xfer : null, expect: c.total,
+      date: isOwner() ? payAt : '', slip: payMethod === 'cash' ? '' : slip });
+    paying = false;
+    if (!d) { if ($('payGo')) upd(); return act('state'); } // the total may have changed on another device
+    paidInfo = { bill: d.bill, table: t.name, total: c.total, change: st.cash === null ? null : st.change, method: payMethod };
+    payView = false; cashIn = ''; xferIn = ''; slip = ''; payAt = '';
+    playPaid(); celebrate();
+    renderModal();
+  };
+  preloadPaid();
+  upd();
+}
+
+// after paying: the change in big numbers for the cashier, print the receipt, back to the tables
+function renderPaid(b) {
+  const p = paidInfo;
+  $('mdTools').innerHTML = `<button class="mtool close" id="mdClose" type="button">${icon('close')}<span>ปิด</span></button>`;
+  $('mdClose').onclick = closeModal;
+  b.innerHTML = `<div class="payv paid">
+    <span class="paid-ic">${icon('check')}</span>
+    <h2>ชำระเงินแล้ว</h2>
+    <p class="muted">โต๊ะ ${esc(p.table)} · บิล #${billNo(p.bill)} · ${METHODS[p.method]}</p>
+    <section class="card paid-card">
+      <small>ยอดชำระ</small><b class="paid-total">฿${baht(p.total)}</b>
+      ${p.change !== null ? `<small>เงินทอน</small><b class="paid-change" aria-label="เงินทอน ${baht(p.change)} บาท">฿${baht(p.change)}</b>` : ''}
+    </section>
+    <button class="btn ghost lg" id="paidPrint" type="button">${icon('printer')}<span>พิมพ์ใบเสร็จ</span></button>
+    <button class="btn brand lg" id="paidDone" type="button">กลับหน้าโต๊ะ</button>
+  </div>`;
+  // printing from this tap keeps the user gesture Chrome needs to re-pick a Bluetooth printer
+  $('paidPrint').onclick = () => printBill(p.bill);
+  $('paidDone').onclick = closeModal;
 }
 
 function moveTable(t) {

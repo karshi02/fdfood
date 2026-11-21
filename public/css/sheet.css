@@ -237,3 +237,53 @@
 .paxstep input { flex: 1; min-width: 0; min-height: 52px; text-align: center; font-size: 22px; font-weight: 700; }
 .paxbtn { width: 52px; min-height: 52px; border-radius: 12px; border: 2px solid var(--brand-line); background: var(--card); color: var(--brand-ink); font: inherit; font-size: 26px; font-weight: 700; cursor: pointer; flex: 0 0 auto; }
 .row > div:has(> .paxpick) { flex: 1 1 100%; } /* the picker needs the whole row, not half of it */
+
+/* pay screen (POS-mongky style) */
+.payv { max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; padding-bottom: 24px; }
+.payv-h { display: flex; justify-content: space-between; gap: 8px; }
+.payv-h .btn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.payv-h .btn .ic, .payv-warn .ic, .payv-disc .ic { width: 18px; height: 18px; flex: 0 0 auto; }
+.payv-warn { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 14px; border-radius: 12px; background: var(--warn-soft); border: 1px solid var(--warn-line); color: var(--ink); font-weight: 600; }
+.payv-bill { padding: 6px 16px; }
+.payv-bill .pl { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+.payv-bill .pl span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.payv-bill .pl.sub { font-weight: 700; }
+.payv-bill .pl.total { border-bottom: 0; align-items: baseline; padding: 12px 0; font-weight: 700; }
+.payv-bill .pl.total b { font-size: 30px; font-variant-numeric: tabular-nums; }
+.payv-disc { display: inline-flex; align-items: center; gap: 6px; margin: 8px 0; }
+.pmeth { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.pm { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 64px; padding: 6px; border-radius: 16px; border: 1px solid var(--glass-line); background: rgba(255, 255, 255, .1); color: var(--on-dark); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.pm .ic { width: 22px; height: 22px; }
+.pm.on { background: var(--card); border-color: var(--gold); color: var(--brand-ink); box-shadow: 0 0 0 2px var(--gold); }
+.payv-sec { display: flex; flex-direction: column; gap: 8px; padding: 16px; }
+.payv-sec > label { font-weight: 700; font-size: 15px; }
+.payv .bigin { width: 100%; min-height: 56px; text-align: right; font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.qcash { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.qcash .chip { min-height: 46px; padding: 0 4px; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.qcash .chip.exact { background: var(--gold); border-color: var(--gold); color: var(--gold-ink); }
+.payv-change { display: flex; justify-content: space-between; align-items: baseline; padding-top: 4px; }
+.payv-change span { font-weight: 700; }
+.payv-change b { font-size: 30px; color: var(--ok); font-variant-numeric: tabular-nums; }
+.payv-change b.short { color: var(--danger); font-size: 22px; }
+.payv-due { margin: 0; text-align: right; font-weight: 700; }
+.payv-err { margin: 0; color: var(--danger); font-weight: 600; font-size: 14px; }
+.payv-go { min-height: 60px; font-size: 19px; font-weight: 700; border-radius: 16px; }
+.payv-go:disabled { opacity: .55; }
+.payv-why { margin: 0; text-align: center; font-weight: 700; color: var(--gold); min-height: 1.2em; }
+.payv.paid { text-align: center; align-items: stretch; padding-top: 16px; }
+.paid-ic { align-self: center; display: grid; place-items: center; width: 96px; height: 96px; border-radius: 50%; background: rgba(34, 197, 94, .18); }
+.paid-ic .ic { width: 64px; height: 64px; color: #4ade80; }
+.payv.paid h2 { margin: 0; font-size: 26px; color: var(--on-dark); }
+.payv.paid > .muted { margin: 0; color: var(--on-dark-muted); }
+.paid-card { display: flex; flex-direction: column; gap: 2px; padding: 20px; }
+.paid-card small { color: var(--muted); font-size: 14px; }
+.paid-card .paid-total { font-size: 30px; font-variant-numeric: tabular-nums; }
+.paid-card .paid-change { font-size: 48px; color: var(--ok); font-variant-numeric: tabular-nums; }
+.paid-card small + .paid-change { margin-top: 0; }
+.paid-card .paid-total + small { margin-top: 12px; }
+.payv.paid .btn.lg { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.payv.paid .btn.lg .ic { width: 22px; height: 22px; }
+.paycaret.next { transform: rotate(-45deg) translate(-2px, -2px); }
+.paytoggle:disabled { opacity: .55; }
+@media (max-width: 380px) { .pmeth { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (prefers-reduced-motion: no-preference) { .paid-ic { animation: paid-pop .35s ease-out; } @keyframes paid-pop { from { transform: scale(.6); opacity: 0; } } }
