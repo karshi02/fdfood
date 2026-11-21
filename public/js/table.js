@@ -1,19 +1,19 @@
 /* ---------- table modal ---------- */
 // cashIn / xferIn survive re-renders, so another device's change doesn't wipe the amount the cashier typed
-// resvTime likewise keeps a picked booking time across the 3-second sync re-render
+// resvTime / resvPax likewise keep a picked booking time and head count across the 3-second sync re-render
 // curQ keeps the menu search across the re-render that follows each tap on a dish
 // draft: the order sheet is showing for a table that isn't open yet; the first dish opens it on the server
 // opening: guests, dine-in/takeaway and (owner only) the open time, sent along with the first dish
 // orderAt / payAt: the owner's back-dated order and payment times; '' means now
 // slip: photo of the customer's transfer slip (data: URL), optional; mixQr: the mixed amounts were confirmed, show the QR
 let cur = null, curCat = '', curQ = '', payMethod = 'cash', cashIn = '', xferIn = '', resvTime = '', draft = false, slip = '', mixQr = false;
-let opening = { pax: '', takeaway: false, opened: '' }, orderAt = '', payAt = '';
+let opening = { pax: '', takeaway: false, opened: '' }, orderAt = '', payAt = '', resvPax = '';
 // datetime-local wants local time; toISOString() alone is UTC, 7 hours behind in Bangkok
 const nowLocal = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 // what every dish carries: it opens the table if it's the first one (the server ignores the opening fields otherwise)
 const dishExtra = () => ({ pax: Number(opening.pax) || null, takeaway: opening.takeaway ? 1 : 0, opened: isOwner() ? opening.opened : '', at: isOwner() ? orderAt : '' });
 function openTable(id, asDraft) {
-  cur = id; draft = !!asDraft; curCat = ''; curQ = ''; payMethod = 'cash'; cashIn = ''; xferIn = ''; resvTime = ''; orderAt = ''; payAt = ''; slip = ''; mixQr = false;
+  cur = id; draft = !!asDraft; curCat = ''; curQ = ''; payMethod = 'cash'; cashIn = ''; xferIn = ''; resvTime = ''; orderAt = ''; payAt = ''; slip = ''; mixQr = false; resvPax = '';
   const t = S.tables.find(x => x.id === id);
   opening = { pax: t && t.resv ? String(t.resv.pax || '') : '', takeaway: false, opened: '' };
   $('modal').classList.remove('hidden'); renderModal();
@@ -82,18 +82,18 @@ function renderModal() {
         <div><label for="oPax">จำนวนลูกค้า (คน)</label>${paxField('oPax', opening.pax)}</div>
         ${isOwner() ? `<div><label>วัน-เวลาเปิดโต๊ะ <small class="muted">(เว้นว่าง = ตอนนี้)</small></label>${calField('oOpened', opening.opened, { time: true, empty: 'เวลาตอนนี้' })}</div>` : ''}
       </div>
-      <div class="chips" role="radiogroup">
-        <button class="chip ${opening.takeaway ? '' : 'on'}" data-ta="0" type="button">ทานที่ร้าน</button>
-        <button class="chip ${opening.takeaway ? 'on' : ''}" data-ta="1" type="button">สั่งกลับบ้าน</button>
+      <div class="chips" role="radiogroup" aria-label="ทานที่ร้านหรือสั่งกลับบ้าน">
+        <button class="chip ${opening.takeaway ? '' : 'on'}" data-ta="0" type="button" role="radio" aria-checked="${!opening.takeaway}">ทานที่ร้าน</button>
+        <button class="chip ${opening.takeaway ? 'on' : ''}" data-ta="1" type="button" role="radio" aria-checked="${opening.takeaway}">สั่งกลับบ้าน</button>
       </div>
-      <div class="actions"><button class="btn brand" id="open">เปิดโต๊ะ / เริ่มสั่งอาหาร</button>
+      <div class="actions"><button class="btn brand" id="open" type="button">${icon('cloche')}<span>เปิดโต๊ะ / เริ่มสั่งอาหาร</span></button>
         <button class="btn ok" id="openQr" type="button">${icon('qr')}<span>เปิดให้ลูกค้าสแกนสั่ง</span></button></div>
     </div>
-    <div class="card">
+    <div class="card resvform">
       <h2>${t.status === 'resv' ? 'ข้อมูลการจอง' : 'จองโต๊ะ'}</h2>
       <div class="row">
         <div><label>วัน-เวลา</label>${calField('rTime', resvTime || String(r.time || nowLocal()).replace(' ', 'T').slice(0, 16), { time: true, future: true })}</div>
-        <div><label for="rPax">จำนวนคน</label>${paxField('rPax', r.pax)}</div>
+        <div><label for="rPax">จำนวนคน</label>${paxField('rPax', resvPax || r.pax)}</div>
       </div>
       <div class="actions">
         <button class="btn" id="rSave">${t.status === 'resv' ? 'บันทึกการจอง' : 'จองโต๊ะ'}</button>
@@ -104,8 +104,13 @@ function renderModal() {
     if ($('oOpened')) $('oOpened').oninput = e => { opening.opened = e.target.value; };
     b.querySelectorAll('[data-ta]').forEach(x => x.onclick = () => { opening.takeaway = x.dataset.ta === '1'; renderModal(); });
     $('rTime').oninput = e => { resvTime = e.target.value; };
+    $('rPax').oninput = e => { resvPax = e.target.value; };
     $('rSave').onclick = async () => {
-      if (await act('resv_save', { table: t.id, time: $('rTime').value.replace('T', ' '), pax: Number($('rPax').value) })) closeModal();
+      const pax = Number($('rPax').value);
+      if (!(pax >= 1)) { alert('ใส่จำนวนคนที่จอง'); return $('rPax').focus(); }
+      if (await act('resv_save', { table: t.id, time: $('rTime').value.replace('T', ' '), pax })) {
+        closeModal(); toast(`${t.status === 'resv' ? 'แก้การจอง' : 'จอง'}โต๊ะ ${t.name} แล้ว · ${pax} คน`);
+      }
     };
     if ($('rCancel')) $('rCancel').onclick = async () => { if (confirm('ยกเลิกการจอง?') && await act('resv_cancel', { table: t.id })) { closeModal(); toast(`ยกเลิกการจองโต๊ะ ${t.name} แล้ว`); } };
     // guests will order from the table QR: open the table right away (no dish needed)

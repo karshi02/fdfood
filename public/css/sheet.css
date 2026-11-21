@@ -170,6 +170,17 @@
 /* open-table form: dine-in / takeaway; owner-only back-dating fields on the order sheet */
 .openform .chips { display: flex; gap: 8px; margin: 12px 0 4px; }
 .openform .chips .chip { flex: 1; padding: 10px 14px; font-size: 16px; }
+.openform .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.openform .actions .btn { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 56px; padding: 8px 12px; font-size: 16px; font-weight: 700; text-align: center; }
+.openform .actions .btn .ic { width: 22px; height: 22px; flex: 0 0 auto; }
+/* phone: one button per row, full width, so the labels stay on one line */
+@media (max-width: 560px) {
+  .openform .actions { grid-template-columns: 1fr; }
+  .openform .actions .btn { min-height: 54px; }
+  .resvform .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .resvform .actions .btn { min-height: 50px; font-size: 16px; font-weight: 700; }
+  .resvform .actions .btn:only-child { grid-column: 1 / -1; }
+}
 .ownat { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 0 16px 12px; color: var(--on-dark-muted); font-size: 14px; }
 .ownat label { margin: 0; color: inherit; }
 .ownat input { flex: 1 1 180px; min-width: 0; }
