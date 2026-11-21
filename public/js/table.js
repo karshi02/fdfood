@@ -29,24 +29,20 @@ function closeModal() {
 $('modal').onclick = e => { if (e.target.id === 'modal') closeModal(); };
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && cur) closeModal(); });
 
-// guest count: tap a number, or − / +, typing still works for big groups
+// guest count: type it, or − / +
 function paxField(id, v) {
   return `<div class="paxpick" data-for="${id}">
     <div class="paxstep"><button type="button" class="paxbtn" data-step="-1" aria-label="ลดจำนวนคน">−</button>
-      <input id="${id}" type="number" min="1" inputmode="numeric" placeholder="เช่น 4" value="${esc(v)}">
-      <button type="button" class="paxbtn" data-step="1" aria-label="เพิ่มจำนวนคน">+</button></div>
-    <div class="paxchips">${[1, 2, 3, 4, 5, 6, 8, 10].map(n => `<button type="button" data-n="${n}" class="${String(v) === String(n) ? 'on' : ''}">${n}</button>`).join('')}</div></div>`;
+      <input id="${id}" type="number" min="1" max="999" inputmode="numeric" placeholder="เช่น 4" value="${esc(v)}">
+      <button type="button" class="paxbtn" data-step="1" aria-label="เพิ่มจำนวนคน">+</button></div></div>`;
 }
 function bindPax() {
   document.querySelectorAll('.paxpick').forEach(box => {
     const inp = $(box.dataset.for);
-    const put = n => {
-      inp.value = n; inp.dispatchEvent(new Event('input'));
-      box.querySelectorAll('[data-n]').forEach(b => b.classList.toggle('on', b.dataset.n === String(n)));
-    };
-    box.querySelectorAll('[data-n]').forEach(b => b.onclick = () => put(Number(b.dataset.n)));
-    box.querySelectorAll('[data-step]').forEach(b => b.onclick = () => put(Math.max(1, (Number(inp.value) || 0) + Number(b.dataset.step))));
-    inp.addEventListener('input', () => box.querySelectorAll('[data-n]').forEach(b => b.classList.toggle('on', b.dataset.n === inp.value)));
+    box.querySelectorAll('[data-step]').forEach(b => b.onclick = () => {
+      inp.value = Math.min(999, Math.max(1, (Math.floor(Number(inp.value)) || 0) + Number(b.dataset.step)));
+      inp.dispatchEvent(new Event('input'));
+    });
   });
 }
 

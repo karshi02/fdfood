@@ -231,13 +231,9 @@
 /* room at the end of the order so the floating button never covers the last row */
 .osheet .opane:last-child { padding-bottom: 96px; }
 
-/* guest count: − input + and a row of common sizes, all big enough to tap */
+/* guest count: − input +, big enough to tap */
 .paxpick { display: flex; flex-direction: column; gap: 8px; }
 .paxstep { display: flex; gap: 8px; align-items: stretch; }
 .paxstep input { flex: 1; min-width: 0; min-height: 52px; text-align: center; font-size: 22px; font-weight: 700; }
 .paxbtn { width: 52px; min-height: 52px; border-radius: 12px; border: 2px solid var(--brand-line); background: var(--card); color: var(--brand-ink); font: inherit; font-size: 26px; font-weight: 700; cursor: pointer; flex: 0 0 auto; }
-.paxchips { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
-.paxchips button { min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 17px; font-weight: 600; cursor: pointer; padding: 0; }
-.paxchips button.on { background: var(--brand-ink); border-color: var(--brand-ink); color: #fff; }
-@media (max-width: 360px) { .paxchips { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .row > div:has(> .paxpick) { flex: 1 1 100%; } /* the picker needs the whole row, not half of it */
