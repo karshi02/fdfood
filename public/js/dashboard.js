@@ -38,6 +38,7 @@ function renderDash() {
   const sum = f => days.reduce((a, x) => a + x[f], 0);
   const inc = sum('income'), exp = sum('expense'), n = sum('n'), net = inc - exp;
   renderDashTop(inc, exp, net);
+  renderMoney();
   $('dStats').innerHTML = [['จำนวนบิล', n], ['ยกเลิก', dash.voids + ' บิล'], ['เฉลี่ย/บิล', '฿' + baht(n ? inc / n : 0)],
     ['เฉลี่ย/วัน', '฿' + baht(inc / days.length)], ['ส่วนลดรวม', '฿' + baht(sum('disc'))]]
     .map(([k, v]) => `<span><small>${k}</small><b>${v}</b></span>`).join('');
@@ -54,19 +55,23 @@ function renderDash() {
   $('dMethods').innerHTML = bars(dash.methods.map(m => ({ label: METHODS[m.method], amt: m.amt })), 'var(--inc)');
   $('dTop').innerHTML = dash.top.map(i => `<tr><td>${esc(i.name)}</td><td class="num">${i.qty}</td><td class="num">${baht(i.amt)}</td></tr>`).join('')
     || '<tr><td colspan="3" class="muted">-</td></tr>';
+  // closing balance of each day, once a starting balance exists (blank before it)
+  const bal = dash.money.days, hasBal = Object.keys(bal).length > 0;
+  document.querySelectorAll('#tab-dash .dbal').forEach(th => th.classList.toggle('hidden', !hasBal));
   $('dDays').innerHTML = days.slice().reverse().map(x => `<tr><td>${thDay(x.k, { weekday: 'short', day: 'numeric', month: 'short', year: '2-digit' })}</td>
     <td class="num">${x.n}</td><td class="num">${baht(x.income)}</td><td class="num">${baht(x.expense)}</td>
-    <td class="num" style="color:${x.income - x.expense < 0 ? 'var(--danger)' : 'inherit'}">${baht(x.income - x.expense)}</td></tr>`).join('');
+    <td class="num" style="color:${x.income - x.expense < 0 ? 'var(--danger)' : 'inherit'}">${baht(x.income - x.expense)}</td>
+    ${hasBal ? `<td class="num">${bal[x.k] ? baht(bal[x.k].cash) : '-'}</td><td class="num">${bal[x.k] ? baht(bal[x.k].bank) : '-'}</td>` : ''}</tr>`).join('');
 
   $('expCats').innerHTML = [...new Set([...EXP_CATS, ...Object.keys(byCat)])].map(c => `<option value="${esc(c)}">`).join('');
   // phone: each expense is a card with the note on its own full-width line (see .exptbl in pages.css)
-  $('expBody').innerHTML = dash.expenses.map(e => `<tr data-exp="${e.id}"><td class="xdate">${thDay(e.date)}</td><td class="xcat">${esc(e.cat)}</td>
+  $('expBody').innerHTML = dash.expenses.map(e => `<tr data-exp="${e.id}"><td class="xdate">${thDay(e.date)}</td><td class="xcat">${esc(e.cat)}${e.source === 'bank' ? ' <span class="tag xsrc">โอน</span>' : ''}</td>
     <td class="xnote">${esc(e.note)}</td><td class="num xamt">${baht(e.amount)}</td>
     <td class="num xact"><button class="btn ghost sm" data-eedit="${e.id}">แก้ไข</button> <button class="btn ghost sm" data-edel="${e.id}">ลบ</button></td></tr>`).join('')
     || '<tr><td colspan="5" class="muted">ยังไม่มีรายจ่ายในช่วงนี้</td></tr>';
   $('expBody').querySelectorAll('[data-eedit]').forEach(b => b.onclick = () => {
     const e = dash.expenses.find(x => x.id == b.dataset.eedit);
-    $('eId').value = e.id; $('eDate').value = e.date; $('eCat').value = e.cat; $('eAmt').value = e.amount; $('eNote').value = e.note;
+    $('eId').value = e.id; $('eDate').value = e.date; $('eCat').value = e.cat; $('eAmt').value = e.amount; $('eNote').value = e.note; setExpSrc(e.source);
     $('eSubmit').textContent = 'บันทึกการแก้ไข'; $('eAmt').focus();
   });
   $('expBody').querySelectorAll('[data-edel]').forEach(b => b.onclick = async () => {
@@ -115,15 +120,19 @@ function renderDashChart(days) {
     r.onmouseleave = () => { tip.classList.add('hidden'); r.setAttribute('fill', 'transparent'); };
   });
 }
-function resetExpForm() { $('expForm').reset(); $('eId').value = ''; $('eDate').value = dayKey(Date.now()); $('eSubmit').textContent = 'บันทึก'; }
+// paid from the cash drawer or the bank account
+const expSrc = () => ($('eSrc').querySelector('.on') || {}).dataset.src || 'cash';
+function setExpSrc(v) { $('eSrc').querySelectorAll('[data-src]').forEach(b => { b.classList.toggle('on', b.dataset.src === v); b.setAttribute('aria-checked', b.dataset.src === v); }); }
+$('eSrc').querySelectorAll('[data-src]').forEach(b => b.onclick = () => setExpSrc(b.dataset.src));
+function resetExpForm() { $('expForm').reset(); $('eId').value = ''; $('eDate').value = dayKey(Date.now()); $('eSubmit').textContent = 'บันทึก'; setExpSrc('cash'); }
 resetExpForm();
 $('expForm').onsubmit = async e => {
   e.preventDefault();
   const edit = $('eId').value;
   if (!$('eDate').value) return alert('เลือกวันที่ก่อน');
-  if (await act('expense_save', { id: Number(edit) || null, date: $('eDate').value, cat: $('eCat').value, amount: Number($('eAmt').value), note: $('eNote').value })) {
-    const keepDate = $('eDate').value, keepCat = $('eCat').value;
-    resetExpForm(); if (!edit) { $('eDate').value = keepDate; $('eCat').value = keepCat; }
+  if (await act('expense_save', { id: Number(edit) || null, date: $('eDate').value, cat: $('eCat').value, amount: Number($('eAmt').value), note: $('eNote').value, source: expSrc() })) {
+    const keepDate = $('eDate').value, keepCat = $('eCat').value, keepSrc = expSrc();
+    resetExpForm(); if (!edit) { $('eDate').value = keepDate; $('eCat').value = keepCat; setExpSrc(keepSrc); }
     loadDash(); toast(edit ? 'แก้ไขรายจ่ายแล้ว' : 'บันทึกรายจ่ายแล้ว'); $('eAmt').focus();
   }
 };
@@ -173,4 +182,104 @@ function renderDashTop(inc, exp, net) {
     }
     $(g === 'exp' ? 'expTitle' : 'daysTitle').scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
+}
+
+/* ---------- money in the shop: cash drawer and bank account, as of now or the end of the range ---------- */
+// moneyForm: which small form is open (count / deposit / withdraw / open); moneyNote: the last count's result
+let moneyForm = null, moneyNote = '';
+const MOVE_LABEL = { open: 'ตั้งยอดตั้งต้น', deposit: 'นำเงินสดเข้าธนาคาร', withdraw: 'ถอนเงินมาใส่ลิ้นชัก', count: 'ปิดยอด / นับเงินสด' };
+const signed = v => (v < 0 ? '-' : '+') + '฿' + baht(Math.abs(v));
+function renderMoney() {
+  const m = dash.money, owner = isOwner();
+  const when = m.live ? 'ตอนนี้' : 'สิ้นวันที่ ' + thDay(dash.to, { day: 'numeric', month: 'short', year: '2-digit' });
+  const form = () => {
+    if (!moneyForm) return '';
+    const amt = (id, label, ph = '0.00') => `<div><label for="${id}">${label}</label><input id="${id}" type="number" min="0" step="0.01" inputmode="decimal" placeholder="${ph}"></div>`;
+    const note = ph => `<div class="dm-note"><label for="mNote">หมายเหตุ</label><input id="mNote" maxlength="200" placeholder="${ph}"></div>`;
+    const body = {
+      count: `<p class="dm-hint">นับเงินสดในลิ้นชักจริง แล้วใส่ยอดที่นับได้ ระบบจะบอกว่าขาดหรือเกินจากที่ควรมี</p>
+        <div class="row">${amt('mCounted', 'เงินสดที่นับได้ (บาท)')}${note('เช่น ปิดร้านกะเย็น')}</div>`,
+      deposit: `<p class="dm-hint">เงินสดในลิ้นชักลดลง เงินในบัญชีเพิ่มขึ้นเท่ากัน</p>
+        <div class="row">${amt('mAmt', 'จำนวนที่นำเข้าธนาคาร (บาท)', m.end ? baht(m.end.cash) : '0.00')}${note('เช่น เลขที่สลิปฝากเงิน')}</div>
+        ${m.end && m.end.cash > 0 ? `<button type="button" class="chip" id="mAll">ฝากทั้งหมด ฿${baht(m.end.cash)}</button>` : ''}`,
+      withdraw: `<p class="dm-hint">ถอนเงินจากบัญชีมาเป็นเงินทอนในลิ้นชัก</p>
+        <div class="row">${amt('mAmt', 'จำนวนที่ถอน (บาท)')}${note('เช่น แลกเงินทอน')}</div>`,
+      open: `<p class="dm-hint">ใส่ยอดจริง ณ ต้นวันที่เลือก (ดูยอดบัญชีจากแอปธนาคาร นับเงินสดในลิ้นชัก) ระบบจะนับต่อจากวันนั้น
+        ตั้งใหม่เมื่อไรก็ได้ เช่น ตอนตรวจกับสมุดบัญชีแล้วไม่ตรง</p>
+        <div class="row"><div><label>ต้นวันที่</label>${calField('mDate', dayKey(Date.now()))}</div>
+          ${amt('mCash', 'เงินสดในลิ้นชัก (บาท)')}${amt('mBank', 'เงินในบัญชีธนาคาร (บาท)')}</div>`,
+    }[moneyForm];
+    return `<div class="dm-form"><b>${MOVE_LABEL[moneyForm]}</b>${body}
+      <div class="actions"><button type="button" class="btn brand" id="mSave">บันทึก</button><button type="button" class="btn ghost" id="mCancel">ยกเลิก</button></div></div>`;
+  };
+  const acts = `<div class="dm-acts">
+      ${m.end ? `<button type="button" class="btn soft2" data-mf="count">${icon('cash')}<span>ปิดยอด / นับเงินสด</span></button>
+      <button type="button" class="btn soft2" data-mf="deposit">${icon('swap')}<span>นำเงินสดเข้าธนาคาร</span></button>
+      <button type="button" class="btn soft2" data-mf="withdraw">${icon('swap')}<span>ถอนมาใส่ลิ้นชัก</span></button>` : ''}
+      ${owner ? `<button type="button" class="btn soft2" data-mf="open">${icon('edit')}<span>${m.end ? 'ตั้งยอดตั้งต้นใหม่' : 'ตั้งยอดเงินตั้งต้น'}</span></button>` : ''}
+    </div>`;
+  if (!m.end) {
+    $('dMoney').innerHTML = `<div class="dm-head">${icon('wallet')}<b>เงินในร้าน<small>เงินสดในลิ้นชัก · เงินในบัญชีธนาคาร</small></b></div>
+      <p class="dm-empty">ยังไม่ได้ตั้งยอดเงินตั้งต้น ${owner ? 'ใส่เงินสดในลิ้นชักและเงินในบัญชี ณ วันที่เริ่มนับครั้งเดียว ระบบจะคำนวณยอดคงเหลือให้ทุกวัน ไม่ต้องย้อนดูตั้งแต่เปิดร้าน' : 'ให้เจ้าของร้านตั้งยอดก่อน'}</p>
+      ${acts}${form()}`;
+  } else {
+    const f = m.flows, s0 = m.start;
+    const row = (label, c, b, cls = '') => `<tr class="${cls}"><td>${label}</td><td class="num money">${c}</td><td class="num money">${b}</td></tr>`;
+    const z = v => Math.abs(v) >= 0.005;
+    const moves = m.moves.map(x => {
+      const amt = x.kind === 'count' ? `นับได้ ฿${baht(x.counted)} · ${x.cash === 0 ? 'ตรง' : (x.cash < 0 ? 'ขาด ' : 'เกิน ') + '฿' + baht(Math.abs(x.cash))}`
+        : x.kind === 'open' ? `เงินสด ฿${baht(x.cash)} · บัญชี ฿${baht(x.bank)}` : `฿${baht(Math.abs(x.cash))}`;
+      return `<li><span class="dm-mk ${x.kind}${x.kind === 'count' && x.cash < 0 ? ' short' : ''}">${MOVE_LABEL[x.kind]}</span>
+        <span class="dm-mt"><b class="money">${amt}</b><small>${new Date(x.at.replace(' ', 'T')).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}${x.by ? ' · ' + esc(x.by) : ''}${x.note ? ' · ' + esc(x.note) : ''}</small></span>
+        ${owner ? `<button type="button" class="btn ghost sm" data-mdel="${x.id}" aria-label="ลบ ${MOVE_LABEL[x.kind]}">ลบ</button>` : ''}</li>`;
+    }).join('');
+    $('dMoney').innerHTML = `<div class="dm-head">${icon('wallet')}<b>เงินในร้าน · ${when}<small>นับตั้งแต่ยอดตั้งต้นวันที่ ${thDay(m.end.since, { day: 'numeric', month: 'short', year: '2-digit' })}</small></b></div>
+      <div class="dm-tiles">
+        <div class="dm-t"><span>${icon('cash')}เงินสดในลิ้นชัก</span><b class="money">฿${baht(m.end.cash)}</b></div>
+        <div class="dm-t"><span>${icon('wallet')}เงินในบัญชีธนาคาร</span><b class="money">฿${baht(m.end.bank)}</b></div>
+      </div>
+      <div class="dm-sum"><span>รวมเงินในร้าน</span><b class="money">฿${baht(m.end.cash + m.end.bank)}</b></div>
+      <details class="dm-flow"${moneyForm ? '' : ' open'}><summary>ที่มาของยอด ${esc(thRange(dash.from, dash.to))}</summary>
+        <div class="scroll-x"><table class="list"><thead><tr><th></th><th class="num">เงินสด</th><th class="num">ธนาคาร</th></tr></thead><tbody>
+          ${s0 ? row('ยอดยกมา (ต้นช่วง)', '฿' + baht(s0.cash), '฿' + baht(s0.bank), 'dm-b') : ''}
+          ${row('+ รับจากการขาย', signed(f.sales_cash), signed(f.sales_bank))}
+          ${row('− รายจ่าย', signed(-f.exp_cash), signed(-f.exp_bank))}
+          ${z(f.deposit) ? row('นำเงินสดเข้าธนาคาร', signed(-f.deposit), signed(f.deposit)) : ''}
+          ${z(f.withdraw) ? row('ถอนมาใส่ลิ้นชัก', signed(f.withdraw), signed(-f.withdraw)) : ''}
+          ${z(f.diff) ? row(f.diff < 0 ? 'เงินขาดจากการนับ' : 'เงินเกินจากการนับ', signed(f.diff), '-') : ''}
+          ${row('คงเหลือ' + (m.live ? ' ตอนนี้' : ' สิ้นช่วง'), '฿' + baht(m.end.cash), '฿' + baht(m.end.bank), 'dm-b')}
+        </tbody></table></div>
+        ${!s0 ? '<p class="dm-hint">ตั้งยอดตั้งต้นในช่วงนี้ ยอดคงเหลือนับจากวันนั้น</p>' : ''}
+      </details>
+      ${moneyNote ? `<p class="dm-result">${moneyNote}</p>` : ''}
+      ${acts}${form()}
+      ${moves ? `<div class="dm-moves"><b>รายการเงินสด / ธนาคารในช่วงนี้</b><ul>${moves}</ul></div>` : ''}`;
+  }
+  const box = $('dMoney');
+  box.querySelectorAll('[data-mf]').forEach(b => b.onclick = () => { moneyForm = moneyForm === b.dataset.mf ? null : b.dataset.mf; moneyNote = ''; renderMoney();
+    const first = box.querySelector('.dm-form input:not([type=hidden])'); if (first) first.focus(); });
+  if ($('mCancel')) $('mCancel').onclick = () => { moneyForm = null; renderMoney(); };
+  if ($('mAll')) $('mAll').onclick = () => { $('mAmt').value = m.end.cash; };
+  box.querySelectorAll('[data-mdel]').forEach(b => b.onclick = async () => {
+    if (confirm('ลบรายการนี้? ยอดคงเหลือจะคำนวณใหม่') && await act('money_del', { id: Number(b.dataset.mdel) })) { toast('ลบแล้ว'); loadDash(); }
+  });
+  if ($('mSave')) $('mSave').onclick = async () => {
+    const v = id => $(id).value.trim(), note = $('mNote') ? v('mNote') : '';
+    let d;
+    if (moneyForm === 'open') {
+      if (!$('mDate').value || v('mCash') === '' || v('mBank') === '') return alert('ใส่วันที่ เงินสด และเงินในบัญชีให้ครบ (ไม่มีให้ใส่ 0)');
+      d = await act('money_open', { date: $('mDate').value, cash: Number(v('mCash')), bank: Number(v('mBank')) });
+      if (d) toast('ตั้งยอดตั้งต้นแล้ว');
+    } else if (moneyForm === 'count') {
+      if (v('mCounted') === '') return alert('ใส่ยอดเงินสดที่นับได้');
+      d = await act('money_move', { kind: 'count', counted: Number(v('mCounted')), note });
+      if (d) moneyNote = d.diff === 0 ? `นับได้ ฿${baht(d.counted)} ตรงกับระบบพอดี`
+        : `นับได้ ฿${baht(d.counted)} · ระบบคาดไว้ ฿${baht(d.expected)} · <b class="${d.diff < 0 ? 'neg' : 'pos'}">${d.diff < 0 ? 'ขาด' : 'เกิน'} ฿${baht(Math.abs(d.diff))}</b>`;
+    } else {
+      if (!(Number(v('mAmt')) > 0)) return alert('ใส่จำนวนเงิน');
+      d = await act('money_move', { kind: moneyForm, amount: Number(v('mAmt')), note });
+      if (d) toast(`${MOVE_LABEL[moneyForm]} ฿${baht(d.amount)} แล้ว`);
+    }
+    if (d) { moneyForm = null; loadDash(); }
+  };
 }

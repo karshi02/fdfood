@@ -131,6 +131,7 @@
       <input type="hidden" id="dFrom"><input type="hidden" id="dTo">
     </div>
     <div class="dsum" id="dSum"></div>
+    <div class="dmoney" id="dMoney"></div>
     <div class="dmini" id="dStats"></div>
     <div class="card">
       <div class="sheet-head"><h2 style="margin:0">รายรับ / รายจ่าย รายวัน</h2>
@@ -145,6 +146,9 @@
           <div><label>วันที่</label><button type="button" class="calfield" id="eDate" value=""><span data-ic="calendar"></span><span>เลือกวันที่</span></button></div>
           <div><label>หมวด</label><input id="eCat" list="expCats" placeholder="เช่น วัตถุดิบ, ค่าแรง" required></div>
           <div><label>จำนวนเงิน (บาท)</label><input id="eAmt" type="number" min="0.01" step="0.01" required></div>
+          <div style="flex-basis:100%"><label>จ่ายจาก</label><div class="chips esrc" id="eSrc" role="radiogroup" aria-label="จ่ายจาก">
+            <button type="button" class="chip on" data-src="cash" role="radio" aria-checked="true">เงินสดในลิ้นชัก</button>
+            <button type="button" class="chip" data-src="bank" role="radio" aria-checked="false">โอนจากบัญชี</button></div></div>
           <div style="flex-basis:100%"><label>รายละเอียด</label><input id="eNote" placeholder="เช่น ซื้อเนื้อ 10 กก. ตลาดเช้า"></div>
           <div style="flex:0 0 auto;margin:0" class="actions">
             <button class="btn brand" type="submit" id="eSubmit">บันทึก</button>
@@ -163,7 +167,7 @@
     </div>
     <div class="card">
       <h2 id="daysTitle">สรุปรายวัน</h2>
-      <div class="scroll-x"><table class="list"><thead><tr><th>วันที่</th><th class="num">บิล</th><th class="num">รายรับ</th><th class="num">รายจ่าย</th><th class="num">กำไร</th></tr></thead><tbody id="dDays"></tbody></table></div>
+      <div class="scroll-x"><table class="list"><thead><tr><th>วันที่</th><th class="num">บิล</th><th class="num">รายรับ</th><th class="num">รายจ่าย</th><th class="num">กำไร</th><th class="num dbal">เงินสดสิ้นวัน</th><th class="num dbal">ธนาคารสิ้นวัน</th></tr></thead><tbody id="dDays"></tbody></table></div>
     </div>
   </section>
 

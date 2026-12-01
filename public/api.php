@@ -44,7 +44,7 @@ function tx(callable $f): mixed {
 }
 
 // upgrade databases created by an older init.sql (it only runs once); the schema number keeps this off the hot path
-const SCHEMA = 13;
+const SCHEMA = 14;
 $fromSchema = (int)q("SELECT COALESCE(MAX(v), 0) FROM meta WHERE k = 'schema'")->fetchColumn();
 if ($fromSchema < SCHEMA) {
     // last request time per user, for "who's online" in the staff list
@@ -140,6 +140,17 @@ if ($fromSchema < SCHEMA) {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
     q("CREATE TABLE IF NOT EXISTS bill_slips (
       bill_id INT PRIMARY KEY, data MEDIUMBLOB NOT NULL, mime VARCHAR(20) NOT NULL, created_at DATETIME NOT NULL, INDEX (created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    // cash drawer vs bank: where each expense was paid from (older ones count as cash), and the money moves between
+    // the two: the owner's starting balance, cash taken to the bank, cash brought back, and end-of-day counts
+    if (!q("SHOW COLUMNS FROM expenses LIKE 'source'")->fetch()) {
+        try { q("ALTER TABLE expenses ADD COLUMN source ENUM('cash','bank') NOT NULL DEFAULT 'cash'"); }
+        catch (PDOException) {} // another request added it first
+    }
+    q("CREATE TABLE IF NOT EXISTS cash_moves (
+      id INT AUTO_INCREMENT PRIMARY KEY, kind ENUM('open','deposit','withdraw','count') NOT NULL, at DATETIME NOT NULL,
+      cash DECIMAL(12,2) NOT NULL DEFAULT 0, bank DECIMAL(12,2) NOT NULL DEFAULT 0, expected DECIMAL(12,2) NULL, counted DECIMAL(12,2) NULL,
+      note VARCHAR(200) NOT NULL DEFAULT '', created_by INT NULL, created_at DATETIME NOT NULL, INDEX (at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
     q("INSERT INTO meta (k, v) VALUES ('schema', ?) ON DUPLICATE KEY UPDATE v = GREATEST(v, VALUES(v))", [SCHEMA]);
 }
@@ -257,6 +268,58 @@ function lock_table(int $id): array {
     return q('SELECT * FROM dining_tables WHERE id = ? FOR UPDATE', [$id])->fetch() ?: fail('ไม่พบโต๊ะ');
 }
 // staff always get the current time; only the owner may key in another date-time (e.g. sales written down on paper)
+/* ---------- money in the drawer and in the bank ----------
+   Sales: cash bills and the cash part of a mixed bill go to the drawer; transfer, QR, card, "other" and the transfer
+   part of a mixed bill go to the bank. Expenses come out of the one they were paid from. Moves: a deposit takes cash
+   to the bank, a withdrawal brings it back, a count sets the drawer to what was really there (the gap is kept).
+   Balances run from the latest starting balance ("open", always at 00:00 of its day) the owner entered. */
+function money_flows(string $from, string $until): array {
+    $s = q("SELECT COALESCE(SUM(CASE method WHEN 'cash' THEN total WHEN 'mixed' THEN total - COALESCE(transfer_amt, 0) ELSE 0 END), 0) c,
+                   COALESCE(SUM(CASE method WHEN 'cash' THEN 0 WHEN 'mixed' THEN COALESCE(transfer_amt, 0) ELSE total END), 0) b
+            FROM bills WHERE void = 0 AND created_at >= ? AND created_at < ?", [$from, $until])->fetch();
+    $e = q("SELECT COALESCE(SUM(IF(source = 'cash', amount, 0)), 0) c, COALESCE(SUM(IF(source = 'bank', amount, 0)), 0) b
+            FROM expenses WHERE spent_on >= DATE(?) AND TIMESTAMP(spent_on) < ?", [$from, $until])->fetch();
+    $m = ['deposit' => 0.0, 'withdraw' => 0.0, 'count' => 0.0];
+    foreach (q("SELECT kind, SUM(cash) c FROM cash_moves WHERE kind <> 'open' AND at >= ? AND at < ? GROUP BY kind", [$from, $until]) as $r) $m[$r['kind']] = (float)$r['c'];
+    $f = ['sales_cash' => (float)$s['c'], 'sales_bank' => (float)$s['b'], 'exp_cash' => (float)$e['c'], 'exp_bank' => (float)$e['b'],
+          'deposit' => -$m['deposit'], 'withdraw' => $m['withdraw'], 'diff' => $m['count']];
+    $f['cash'] = round($f['sales_cash'] - $f['exp_cash'] - $f['deposit'] + $f['withdraw'] + $f['diff'], 2);
+    $f['bank'] = round($f['sales_bank'] - $f['exp_bank'] + $f['deposit'] - $f['withdraw'], 2);
+    return array_map(fn($v) => round($v, 2), $f);
+}
+// what the drawer and the bank hold at $until (null: no starting balance yet). A starting balance set for the day that
+// begins at $until counts only when asked for the start of that day, not for the end of the day before
+function money_at(string $until, bool $dayStart = false): ?array {
+    $o = q("SELECT at, cash, bank FROM cash_moves WHERE kind = 'open' AND at " . ($dayStart ? '<=' : '<') . " ? ORDER BY at DESC, id DESC LIMIT 1", [$until])->fetch();
+    if (!$o) return null;
+    $f = money_flows($o['at'], $until);
+    return ['since' => substr($o['at'], 0, 10), 'cash' => round($o['cash'] + $f['cash'], 2), 'bank' => round($o['bank'] + $f['bank'], 2)];
+}
+// each day's closing balances over [from, to]; a starting balance inside the range restarts the count on its day
+function money_days(string $from, string $to, string $end): array {
+    $d = [];
+    $add = function ($day, $c, $b) use (&$d) { $d[$day] ??= [0.0, 0.0]; $d[$day][0] += (float)$c; $d[$day][1] += (float)$b; };
+    $range = [$from . ' 00:00:00', $end];
+    foreach (q("SELECT DATE(created_at) d, SUM(CASE method WHEN 'cash' THEN total WHEN 'mixed' THEN total - COALESCE(transfer_amt, 0) ELSE 0 END) c,
+                       SUM(CASE method WHEN 'cash' THEN 0 WHEN 'mixed' THEN COALESCE(transfer_amt, 0) ELSE total END) b
+                FROM bills WHERE void = 0 AND created_at >= ? AND created_at < ? GROUP BY d", $range) as $r) $add($r['d'], $r['c'], $r['b']);
+    foreach (q("SELECT spent_on d, SUM(IF(source = 'cash', amount, 0)) c, SUM(IF(source = 'bank', amount, 0)) b
+                FROM expenses WHERE spent_on >= ? AND TIMESTAMP(spent_on) < ? GROUP BY d", [$from, $end]) as $r) $add($r['d'], -$r['c'], -$r['b']);
+    foreach (q("SELECT DATE(at) d, SUM(cash) c, SUM(bank) b FROM cash_moves WHERE kind <> 'open' AND at >= ? AND at < ? GROUP BY d", $range) as $r) $add($r['d'], $r['c'], $r['b']);
+    $opens = [];
+    foreach (q("SELECT DATE(at) d, cash, bank FROM cash_moves WHERE kind = 'open' AND at >= ? AND at < ? ORDER BY at, id", $range) as $r) $opens[$r['d']] = $r;
+    $bal = money_at(date('Y-m-d H:i:s', strtotime($from) - 1));
+    $out = [];
+    for ($t = strtotime($from); ($day = date('Y-m-d', $t)) <= $to; $t = strtotime('+1 day', $t)) {
+        if (isset($opens[$day])) $bal = ['cash' => (float)$opens[$day]['cash'], 'bank' => (float)$opens[$day]['bank']];
+        if ($bal) {
+            $bal = ['cash' => round($bal['cash'] + ($d[$day][0] ?? 0), 2), 'bank' => round($bal['bank'] + ($d[$day][1] ?? 0), 2)];
+            $out[$day] = $bal;
+        }
+    }
+    return $out;
+}
+
 function when(array $in, string $k): string {
     global $me;
     $v = str_replace('T', ' ', str($in, $k, 16));
@@ -902,9 +965,64 @@ try {
             'top' => array_map(fn($r) => ['name' => $r['name'], 'qty' => (int)$r['qty'], 'amt' => (float)$r['amt']],
                 q("SELECT i.name, SUM(i.qty) qty, SUM(i.qty * i.price) amt FROM bill_items i JOIN bills b ON b.id = i.bill_id
                    WHERE b.void = 0 AND b.created_at >= ? AND b.created_at < ? + INTERVAL 1 DAY GROUP BY i.name ORDER BY amt DESC LIMIT 10", [$from, $to])->fetchAll()),
-            'expenses' => array_map(fn($r) => ['id' => (int)$r['id'], 'date' => $r['spent_on'], 'cat' => $r['cat'], 'note' => $r['note'], 'amount' => (float)$r['amount'], 'by' => $r['by'] ?? ''],
+            'expenses' => array_map(fn($r) => ['id' => (int)$r['id'], 'date' => $r['spent_on'], 'cat' => $r['cat'], 'note' => $r['note'], 'amount' => (float)$r['amount'], 'source' => $r['source'], 'by' => $r['by'] ?? ''],
                 q('SELECT e.*, u.name AS `by` FROM expenses e LEFT JOIN users u ON u.id = e.created_by WHERE e.spent_on BETWEEN ? AND ? ORDER BY e.spent_on DESC, e.id DESC', [$from, $to])->fetchAll()),
+            'money' => (function () use ($from, $to) {
+                // up to midnight after the last day: today's range counts everything entered so far, even this second
+                $live = $to >= date('Y-m-d');
+                $end = date('Y-m-d', strtotime($to . ' +1 day')) . ' 00:00:00';
+                return [
+                    'live' => $live,
+                    'start' => money_at($from . ' 00:00:00', true),
+                    'end' => money_at($end),
+                    'flows' => money_flows($from . ' 00:00:00', $end),
+                    'days' => money_days($from, $to, $end),
+                    'moves' => array_map(fn($r) => ['id' => (int)$r['id'], 'kind' => $r['kind'], 'at' => $r['at'], 'cash' => (float)$r['cash'], 'bank' => (float)$r['bank'],
+                        'expected' => $r['expected'] === null ? null : (float)$r['expected'], 'counted' => $r['counted'] === null ? null : (float)$r['counted'], 'note' => $r['note'], 'by' => $r['by'] ?? ''],
+                        q('SELECT m.*, u.name AS `by` FROM cash_moves m LEFT JOIN users u ON u.id = m.created_by WHERE m.at >= ? AND m.at < ? ORDER BY m.at DESC, m.id DESC', [$from . ' 00:00:00', $end])->fetchAll()),
+                ];
+            })(),
         ]);
+    case 'money_move':
+        // end of day: count the drawer, take cash to the bank, or bring some back for change
+        need('report');
+        $kind = $in['kind'] ?? '';
+        if (!in_array($kind, ['count', 'deposit', 'withdraw'], true)) fail('ประเภทไม่ถูกต้อง');
+        $res = tx(function () use ($in, $me, $kind) {
+            $at = when($in, 'at');
+            // +1 s: a deposit saved a moment ago, in the same second, is already out of the drawer
+            $now = money_at(date('Y-m-d H:i:s', strtotime($at) + 1)) ?? fail('ยังไม่ได้ตั้งยอดเงินตั้งต้น — ให้เจ้าของร้านตั้งก่อน');
+            $note = str($in, 'note', 200);
+            if ($kind === 'count') {
+                $counted = money($in['counted'] ?? null) ?? fail('ใส่ยอดเงินสดที่นับได้');
+                $diff = round($counted - $now['cash'], 2);
+                q("INSERT INTO cash_moves (kind, at, cash, bank, expected, counted, note, created_by, created_at) VALUES ('count', ?, ?, 0, ?, ?, ?, ?, ?)",
+                    [$at, $diff, $now['cash'], $counted, $note, $me['id'], now()]);
+                return ['expected' => $now['cash'], 'counted' => $counted, 'diff' => $diff];
+            }
+            $amt = money($in['amount'] ?? null, false) ?? fail('ใส่จำนวนเงินให้ถูกต้อง');
+            $sign = $kind === 'deposit' ? -1 : 1;
+            q('INSERT INTO cash_moves (kind, at, cash, bank, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                [$kind, $at, $sign * $amt, -$sign * $amt, $note, $me['id'], now()]);
+            return ['amount' => $amt];
+        });
+        out(['ok' => true] + $res);
+    case 'money_open':
+        // the owner's starting balance: what the drawer and the account held at the start of a day
+        need();
+        if ($me['role'] !== 'admin') fail('เฉพาะเจ้าของร้านเท่านั้น', 403);
+        $date = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($in['date'] ?? '')) ? $in['date'] : fail('เลือกวันที่');
+        if (!checkdate((int)substr($date, 5, 2), (int)substr($date, 8, 2), (int)substr($date, 0, 4))) fail('วันที่ไม่ถูกต้อง');
+        $cash = money($in['cash'] ?? null) ?? fail('ใส่เงินสดในลิ้นชักให้ถูกต้อง');
+        $bank = money($in['bank'] ?? null) ?? fail('ใส่เงินในบัญชีให้ถูกต้อง');
+        tx(fn() => q("INSERT INTO cash_moves (kind, at, cash, bank, note, created_by, created_at) VALUES ('open', ?, ?, ?, ?, ?, ?)",
+            [$date . ' 00:00:00', $cash, $bank, str($in, 'note', 200), $me['id'], now()]));
+        out(['ok' => true]);
+    case 'money_del':
+        need();
+        if ($me['role'] !== 'admin') fail('เฉพาะเจ้าของร้านเท่านั้น', 403);
+        if (!tx(fn() => q('DELETE FROM cash_moves WHERE id = ?', [(int)($in['id'] ?? 0)])->rowCount())) fail('ไม่พบรายการ');
+        out(['ok' => true]);
     case 'expense_save':
         need('report');
         $date = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($in['date'] ?? '')) ? $in['date'] : fail('เลือกวันที่');
@@ -912,11 +1030,12 @@ try {
         $amount = money($in['amount'] ?? null, false) ?? fail('ใส่จำนวนเงินให้ถูกต้อง');
         $cat = str($in, 'cat', 100);
         if ($cat === '') fail('ใส่หมวดรายจ่าย');
+        $src = ($in['source'] ?? 'cash') === 'bank' ? 'bank' : 'cash';
         $id = (int)($in['id'] ?? 0);
         // tx() bumps ver so other open devices notice the change
         tx(fn() => $id
-            ? q('UPDATE expenses SET spent_on = ?, cat = ?, note = ?, amount = ? WHERE id = ?', [$date, $cat, str($in, 'note', 200), $amount, $id])
-            : q('INSERT INTO expenses (spent_on, cat, note, amount, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)', [$date, $cat, str($in, 'note', 200), $amount, $me['id'], now()]));
+            ? q('UPDATE expenses SET spent_on = ?, cat = ?, note = ?, amount = ?, source = ? WHERE id = ?', [$date, $cat, str($in, 'note', 200), $amount, $src, $id])
+            : q('INSERT INTO expenses (spent_on, cat, note, amount, source, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [$date, $cat, str($in, 'note', 200), $amount, $src, $me['id'], now()]));
         out(['ok' => true]);
     case 'expense_del':
         need('report');
