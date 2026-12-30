@@ -123,6 +123,22 @@ function showTab(name) {
 }
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
 
+/* ---------- pop-up sheets (.daymodal): spring up from the bottom, slide down to close ---------- */
+const calmMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function popOpen(m) {
+  if (!m.classList.contains('hidden') && !m.classList.contains('closing')) return;
+  m.classList.remove('hidden', 'closing');
+  if (calmMotion()) return;
+  m.classList.remove('opening'); void m.offsetWidth; m.classList.add('opening');
+  m.querySelector('.sheet').addEventListener('animationend', () => m.classList.remove('opening'), { once: true });
+}
+function popClose(m) {
+  if (m.classList.contains('hidden')) return;
+  if (calmMotion()) return m.classList.add('hidden');
+  m.classList.remove('opening'); m.classList.add('closing');
+  m.querySelector('.sheet').addEventListener('animationend', () => { if (m.classList.contains('closing')) m.classList.replace('closing', 'hidden'); }, { once: true });
+}
+
 /* ---------- money ---------- */
 function calc(items, discount) {
   const sub = items.reduce((a, i) => a + i.price * i.qty, 0);

@@ -298,27 +298,14 @@ async function openDay(k) {
   const m = $('daySheet');
   $('dsTitle').textContent = thDay(k, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   $('dsBody').innerHTML = '<p class="muted">กำลังโหลด…</p>';
-  if (m.classList.contains('hidden')) {
-    m.classList.remove('hidden', 'closing');
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      m.classList.add('opening');
-      m.querySelector('.sheet').addEventListener('animationend', () => m.classList.remove('opening'), { once: true });
-    }
-  }
+  popOpen(m);
   const d = await act(`bills&from=${k}&to=${k}`);
   if (!d || dayOpen !== k) return;
   // the bill sheet's buttons look bills up in the report list
   d.bills.forEach(b => { if (!report.bills.some(x => x.no === b.no)) report.bills.push(b); });
   renderDay(k, d.bills);
 }
-function closeDay() {
-  const m = $('daySheet');
-  dayOpen = null;
-  if (m.classList.contains('hidden')) return;
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return m.classList.add('hidden');
-  m.classList.remove('opening'); m.classList.add('closing');
-  m.querySelector('.sheet').addEventListener('animationend', () => { if (m.classList.contains('closing')) m.classList.replace('closing', 'hidden'); }, { once: true });
-}
+function closeDay() { dayOpen = null; popClose($('daySheet')); }
 $('dsClose').onclick = closeDay;
 $('daySheet').onclick = e => { if (e.target.id === 'daySheet') closeDay(); };
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && dayOpen && $('billView').classList.contains('hidden')) closeDay(); });

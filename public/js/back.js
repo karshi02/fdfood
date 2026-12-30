@@ -10,7 +10,8 @@ addEventListener('popstate', () => {
   const shown = id => $(id) && !$(id).classList.contains('hidden');
   if (shown('calSheet')) $('calSheet').classList.add('hidden');
   else if (shown('acctMenu')) $('acctMenu').classList.add('hidden');
-  else if (shown('billView')) $('billView').classList.add('hidden');
+  else if (shown('billView')) popClose($('billView'));
+  else if (shown('daySheet')) closeDay();
   else if (shown('printerPanel')) $('printerPanel').classList.add('hidden');
   else if (shown('modal')) closeModal();
   else if (ME && !shown('login') && !shown('tab-tables')) showTab('tables');

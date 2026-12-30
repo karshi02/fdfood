@@ -102,14 +102,23 @@ function viewBill(b) {
       ${b.method === 'mixed' ? `<tr><td>เงินสด</td><td class="num">${baht(b.total - b.transfer)}</td></tr><tr><td>โอน</td><td class="num">${baht(b.transfer)}</td></tr>` : ''}
       <tr><td>${b.void ? 'ยกเลิกแล้ว' : 'ชำระโดย ' + (METHODS[b.method] || b.method)}</td><td class="num">${b.cash != null ? `รับ ${baht(b.cash)} · ทอน ${baht(b.change)}` : ''}</td></tr>
     </table>
-    <div class="bvacts">${billActs(b, false)}</div>`;
-  bindBillActs($('bvBody'), () => $('billView').classList.add('hidden'));
+    <div class="bvacts hidden" id="bvActs"><b class="bv-eh">${icon('edit')}แก้ไขบิล</b>${billActs(b, false)}</div>`;
+  bindBillActs($('bvBody'), () => popClose($('billView')));
+  // the pencil shows the edit buttons (only when this person has any for this bill)
+  const editable = !!$('bvActs').querySelector('button, select');
+  $('bvEdit').classList.toggle('hidden', !editable);
+  $('bvEdit').setAttribute('aria-pressed', 'false'); $('bvEdit').classList.remove('on');
+  $('bvEdit').onclick = () => {
+    const on = $('bvActs').classList.toggle('hidden') === false;
+    $('bvEdit').setAttribute('aria-pressed', on); $('bvEdit').classList.toggle('on', on);
+    if (on) $('bvActs').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
   if (b.slip) $('bvBody').insertAdjacentHTML('beforeend', `<div class="bvslip"><b>สลิปโอนเงิน</b><a href="${esc(b.slip)}" target="_blank" rel="noopener"><img src="${esc(b.slip)}" alt="สลิป"></a></div>`);
   $('bvPrint').onclick = () => printBill(b);
-  $('billView').classList.remove('hidden');
+  popOpen($('billView'));
 }
-$('bvClose').onclick = () => $('billView').classList.add('hidden');
-$('billView').onclick = e => { if (e.target.id === 'billView') $('billView').classList.add('hidden'); };
+$('bvClose').onclick = () => popClose($('billView'));
+$('billView').onclick = e => { if (e.target.id === 'billView') popClose($('billView')); };
 // owner only: move a bill to another payment date-time; it then counts in that day's sales
 function redateBill(b) {
   pickDate(b.date, { time: true, title: `เปลี่ยนวันชำระบิล #${billNo(b)}` }, async v => {
@@ -137,3 +146,4 @@ $('rPrint').onclick = async () => {
     <hr><div class="c">พิมพ์ ${new Date().toLocaleString('th-TH')} โดย ${esc(ME.name)}</div>`;
   window.print();
 };
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('billView').classList.contains('hidden')) popClose($('billView')); });

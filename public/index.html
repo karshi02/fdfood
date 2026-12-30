@@ -380,13 +380,15 @@
     <div id="dsBody"></div>
   </div>
 </div>
-<div class="modal hidden" id="billView">
-  <div class="sheet bv-sheet">
-    <div class="sheet-head">
-      <h2 id="bvTitle">บิล</h2>
-      <div class="actions" style="margin:0"><button class="btn ghost sm" id="bvPrint" type="button">พิมพ์ซ้ำ</button><button class="btn ghost sm" id="bvClose" type="button">ปิด ✕</button></div>
-    </div>
-    <div class="card" id="bvBody"></div>
+<div class="modal daymodal hidden" id="billView">
+  <div class="sheet daysheet bv-sheet" role="dialog" aria-modal="true" aria-labelledby="bvTitle">
+    <div class="ds2-head"><h2 id="bvTitle">บิล</h2>
+      <div class="bv-tools">
+        <button type="button" class="ds2-x" id="bvEdit" aria-label="แก้ไขบิล" aria-pressed="false"><span data-ic="edit"></span></button>
+        <button type="button" class="ds2-x" id="bvPrint" aria-label="พิมพ์ซ้ำ"><span data-ic="printer"></span></button>
+        <button type="button" class="ds2-x" id="bvClose" aria-label="ปิด"><span data-ic="close"></span></button>
+      </div></div>
+    <div id="bvBody"></div>
   </div>
 </div>
 
