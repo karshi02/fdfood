@@ -5,7 +5,7 @@
   main { padding-bottom: calc(104px + env(safe-area-inset-bottom)); }
 
   .bnav {
-    position: fixed; left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 8;
+    position: fixed; left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom) + var(--vv-gap, 0px)); z-index: 8;
     display: flex; justify-content: space-around; align-items: flex-end; gap: 2px;
     padding: 8px 6px 6px; border-radius: 22px;
     background: rgba(58, 8, 14, .94); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);

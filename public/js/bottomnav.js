@@ -25,6 +25,13 @@
   // a tab's width can change after the switch (a badge count, a tab shown by permission): follow it
   if ('ResizeObserver' in window) { const ro = new ResizeObserver(place); bar.querySelectorAll('button').forEach(b => ro.observe(b)); }
   window.addEventListener('resize', place);
+  // what is really visible can be shorter than the layout viewport (zoomed in, a toolbar or keyboard over the
+  // page): lift the bar by the hidden part so its bottom row is never cut off
+  const vv = window.visualViewport;
+  if (vv) {
+    const lift = () => bar.style.setProperty('--vv-gap', Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) + 'px');
+    vv.addEventListener('resize', lift); vv.addEventListener('scroll', lift); lift();
+  }
 
   // keep the second badge in step with the header one (render() updates #menuBadge)
   const src = document.getElementById('menuBadge'), dst = document.getElementById('menuBadge2');
