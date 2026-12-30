@@ -51,16 +51,27 @@ function renderTables() {
   }
   const ids = waitIds();
   $('tableGrid').innerHTML = (tFilter && !shown.length ? `<p class="tempty">ไม่มีโต๊ะ${T_FILTERS[tFilter][0].replace('โต๊ะ', '')}ตอนนี้</p>` : '') + shown.map(t => {
-    let st = 'ว่าง', info = '';
+    // every card has the same three rows (status, a line of facts, the button) so a row of cards lines up
+    let st = 'ว่าง', info = '<span class="tnote">พร้อมรับลูกค้า</span>';
     const wait = t.status === 'busy' && hasWait(t, ids);
-    if (t.status === 'resv') { st = 'จองแล้ว'; info = [t.resv.name, t.resv.time, t.resv.pax + ' คน'].filter(Boolean).map(esc).join(' · '); }
+    const fact = (ic, v) => `<span class="tf">${icon(ic)}${v}</span>`;
+    if (t.status === 'resv') {
+      st = 'จองไว้';
+      const at = t.resv.time ? toDate(t.resv.time) : null;
+      info = [at && !isNaN(at) ? fact('clock', at.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })) : '', fact('users', t.resv.pax + ' คน'),
+        t.resv.name ? `<span class="tf">${esc(t.resv.name)}</span>` : ''].filter(Boolean).join('');
+    }
     if (t.status === 'busy') {
       const mins = Math.max(0, Math.floor((Date.now() - toDate(t.openedAt)) / 60000));
-      st = wait ? 'รออนุมัติราคาเมนูใหม่'
-        : t.checked ? (sameTotal(t) ? 'เช็คบิลแล้ว · รอชำระ' : 'ยอดเปลี่ยนหลังเช็คบิล')
-        : !t.order.length && t.guestOpen ? 'รอลูกค้าสแกนสั่ง'
-        : 'มีลูกค้า' + (t.order.some(i => i.qty > i.sent) ? ' · ยังไม่ส่งครัว' : '');
-      info = `${t.pax ? t.pax + ' คน · ' : ''}${t.takeaway ? 'กลับบ้าน · ' : ''}${t.order.reduce((a, i) => a + i.qty, 0)} รายการ · ฿${baht(calc(t.order, t.discount).total)} · ${mins} นาที`;
+      const ago = mins < 1 ? 'เพิ่งเปิด' : mins < 60 ? `${mins} น.` : `${Math.floor(mins / 60)} ชม.${mins % 60 ? ' ' + (mins % 60) + ' น.' : ''}`;
+      const unsent = t.order.some(i => i.qty > i.sent);
+      st = wait ? 'รออนุมัติราคา'
+        : t.checked ? (sameTotal(t) ? 'รอชำระ' : 'ยอดเปลี่ยน')
+        : !t.order.length && t.guestOpen ? 'รอลูกค้าสั่ง'
+        : 'กำลังทาน';
+      info = `<b class="tsum">฿${baht(calc(t.order, t.discount).total)}</b>
+        <span class="tfs">${t.pax ? fact('users', t.pax) : ''}${fact('cart', t.order.reduce((a, i) => a + i.qty, 0))}${fact('clock', ago)}</span>
+        ${t.takeaway || unsent ? `<span class="tfs">${t.takeaway ? '<span class="ttag">กลับบ้าน</span>' : ''}${unsent ? '<span class="ttag warn">ยังไม่ส่งครัว</span>' : ''}</span>` : ''}`;
     }
     // one big action per card: free -> start using it, booked -> seat the guests, busy -> open the order
     const btn = t.status === 'free' ? ['go', 'chair', 'กดเปิดโต๊ะ']
@@ -69,7 +80,7 @@ function renderTables() {
     return `<div class="tbl ${t.status}${t.checked ? ' checked' : ''}${wait ? ' wait' : ''}" data-id="${t.id}" role="button" tabindex="0">
       <div class="thead">${icon('table', 'tico')}<b>โต๊ะ ${esc(t.name)}</b></div>
       <span class="pill"><i></i>${st}</span>
-      ${info ? `<small>${info}</small>` : ''}
+      <div class="tinfo">${info}</div>
       <button class="tact ${btn[0]}" type="button" data-act="${t.status}">${icon(btn[1])}<span>${btn[2]}</span></button>
     </div>`;
   }).join('');
