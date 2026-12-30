@@ -58,10 +58,17 @@ function renderDash() {
   // closing balance of each day, once a starting balance exists (blank before it)
   const bal = dash.money.days, hasBal = Object.keys(bal).length > 0;
   document.querySelectorAll('#tab-dash .dbal').forEach(th => th.classList.toggle('hidden', !hasBal));
-  $('dDays').innerHTML = days.slice().reverse().map(x => `<tr><td>${thDay(x.k, { weekday: 'short', day: 'numeric', month: 'short', year: '2-digit' })}</td>
+  // tap a day: the sales tab for that day, with every bill to open and fix
+  const thisYear = new Date().getFullYear();
+  $('dDays').innerHTML = days.slice().reverse().map(x => `<tr class="dayrow" data-day="${x.k}" tabindex="0" role="button" aria-label="ดูบิลวันที่ ${thDay(x.k, { day: 'numeric', month: 'long' })}">
+    <td class="dday">${thDay(x.k, { weekday: 'short', day: 'numeric', month: 'short', ...(Number(x.k.slice(0, 4)) !== thisYear ? { year: '2-digit' } : {}) })}</td>
     <td class="num">${x.n}</td><td class="num">${baht(x.income)}</td><td class="num">${baht(x.expense)}</td>
     <td class="num" style="color:${x.income - x.expense < 0 ? 'var(--danger)' : 'inherit'}">${baht(x.income - x.expense)}</td>
-    ${hasBal ? `<td class="num">${bal[x.k] ? baht(bal[x.k].cash) : '-'}</td><td class="num">${bal[x.k] ? baht(bal[x.k].bank) : '-'}</td>` : ''}</tr>`).join('');
+    ${hasBal ? `<td class="num">${bal[x.k] ? baht(bal[x.k].cash) : '-'}</td><td class="num">${bal[x.k] ? baht(bal[x.k].bank) : '-'}</td>` : ''}<td class="dgo">${icon('next')}</td></tr>`).join('');
+  $('dDays').querySelectorAll('[data-day]').forEach(r => {
+    const go = () => { rPicked = true; rBackToDash = true; setRange(r.dataset.day, r.dataset.day); showTab('report'); window.scrollTo(0, 0); };
+    r.onclick = go; r.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
+  });
 
   $('expCats').innerHTML = [...new Set([...EXP_CATS, ...Object.keys(byCat)])].map(c => `<option value="${esc(c)}">`).join('');
   // phone: each expense is a card with the note on its own full-width line (see .exptbl in pages.css)

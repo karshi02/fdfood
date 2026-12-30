@@ -118,6 +118,7 @@ function showTab(name) {
   }
   // the page may have been open since yesterday: re-anchor "today" unless a date was picked by hand
   if (name === 'dash') { if (dashPreset) setPreset(dashPreset); else loadDash(); if (!$('eId').value) $('eDate').value = dayKey(Date.now()); }
+  if (name !== 'report') rBackToDash = false; // the back button belongs to a day opened from the dashboard
   if (name === 'report') { if (!rPicked) setRange(dayKey(Date.now()), dayKey(Date.now())); loadReport(); }
   if (name === 'settings' && can('users')) loadUsers();
 }

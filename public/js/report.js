@@ -21,8 +21,12 @@ function dayData() {
   return { bills: report.bills, ok, byMethod, total: ok.reduce((a, b) => a + b.total, 0), disc: ok.reduce((a, b) => a + b.disc, 0),
     top: Object.values(items).sort((a, b) => b.amt - a.amt || b.qty - a.qty), cats: Object.values(byCat).sort((a, b) => b.amt - a.amt) };
 }
+// came here from a day on the dashboard: a button goes back to it
+let rBackToDash = false;
+$('rBack').onclick = () => { rBackToDash = false; showTab('dash'); };
 function renderReport() {
   const d = dayData();
+  $('rBack').classList.toggle('hidden', !rBackToDash);
   $('repStats').innerHTML = `
     <div class="stat"><span class="muted">ยอดขายสุทธิ</span><b>฿${baht(d.total)}</b></div>
     <div class="stat"><span class="muted">จำนวนบิล</span><b>${d.ok.length}</b></div>

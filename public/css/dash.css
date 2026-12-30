@@ -93,3 +93,10 @@
 .esrc .chip { padding: 9px 14px; }
 .xsrc { background: #e0f2fe; color: #075985; }
 @media (max-width: 420px) { .dm-tiles { grid-template-columns: 1fr; } }
+
+/* daily summary: each day opens that day's bills */
+#dDays .dayrow { cursor: pointer; }
+#dDays .dayrow:hover, #dDays .dayrow:focus-visible { background: var(--brand-soft); outline: none; }
+#dDays .dday { white-space: nowrap; }
+#dDays .dgo { width: 20px; padding-left: 0; color: var(--muted); }
+#dDays .dgo .ic { width: 16px; height: 16px; }
