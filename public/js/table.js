@@ -19,7 +19,26 @@ function openTable(id, asDraft) {
   cur = id; draft = !!asDraft; curCat = ''; curQ = ''; payMethod = 'cash'; cashIn = ''; xferIn = ''; resvTime = ''; orderAt = ''; payAt = ''; slip = ''; resvPax = ''; payView = false; paidInfo = null;
   const t = S.tables.find(x => x.id === id);
   opening = { pax: t && t.resv ? String(t.resv.pax || '') : '', takeaway: false, opened: '' };
-  $('modal').classList.remove('hidden'); renderModal();
+  showSheet(); renderModal();
+}
+// the table sheet springs up from the bottom when it opens and slides back down when it closes
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function showSheet() {
+  const m = $('modal');
+  if (!m.classList.contains('hidden') && !m.classList.contains('closing')) return; // already open: a table switch
+  m.classList.remove('hidden', 'closing');
+  if (calm()) return;
+  m.classList.remove('opening'); void m.offsetWidth; m.classList.add('opening');
+  m.querySelector('.sheet').addEventListener('animationend', () => m.classList.remove('opening'), { once: true });
+}
+function hideSheet() {
+  const m = $('modal');
+  if (m.classList.contains('hidden') || calm()) return m.classList.add('hidden');
+  m.classList.remove('opening'); m.classList.add('closing');
+  m.querySelector('.sheet').addEventListener('animationend', () => {
+    // opened again while it was going down: leave it open
+    if (m.classList.contains('closing')) m.classList.replace('closing', 'hidden');
+  }, { once: true });
 }
 function closeModal() {
   payView = false; paidInfo = null;
@@ -27,7 +46,7 @@ function closeModal() {
   const t = S.tables.find(x => x.id === cur);
   if (t && t.status === 'busy' && !t.order.length && !t.guestOpen) fetch('api.php?a=cancel_open', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ table: t.id }) })
     .then(r => r.json()).then(d => d.tables && apply(d)).catch(() => {});
-  cur = null; draft = false; $('modal').classList.add('hidden');
+  cur = null; draft = false; hideSheet();
 }
 $('modal').onclick = e => { if (e.target.id === 'modal') closeModal(); };
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && cur) closeModal(); });

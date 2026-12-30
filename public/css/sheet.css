@@ -287,3 +287,14 @@
 .paytoggle:disabled { opacity: .55; }
 @media (max-width: 380px) { .pmeth { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (prefers-reduced-motion: no-preference) { .paid-ic { animation: paid-pop .35s ease-out; } @keyframes paid-pop { from { transform: scale(.6); opacity: 0; } } }
+
+/* the table sheet: springs up from the bottom on open (a small overshoot), slides down on close */
+.modal.opening, .modal.closing { overflow: hidden; }
+.modal.opening { animation: modal-in .3s ease-out; }
+.modal.opening > .sheet { animation: sheet-up .5s cubic-bezier(.34, 1.25, .64, 1); }
+.modal.closing { animation: modal-out .28s ease-in forwards; pointer-events: none; }
+.modal.closing > .sheet { animation: sheet-down .28s cubic-bezier(.5, 0, .75, 0) forwards; }
+@keyframes modal-in { from { background-color: transparent; } }
+@keyframes modal-out { to { background-color: transparent; } }
+@keyframes sheet-up { from { transform: translateY(100vh); } }
+@keyframes sheet-down { to { transform: translateY(100vh); } }
