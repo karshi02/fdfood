@@ -48,14 +48,23 @@ function renderBell() {
           <small>฿${baht(d.total)} · เปิดมา ${agoTxt(d.open)}</small></span>${icon('next')}</button>`).join(''), 'ไม่มีบิลค้าง')}
     ${wait.length ? sec('เมนูรออนุมัติราคา', wait.length, wait.map(m => `<button type="button" class="bp-item warn" data-bm="1">
         <span class="bp-ic">${icon('bell')}</span><span class="bp-txt"><b>${esc(m.name)}</b><small>฿${baht(m.price)}${m.by ? ' · เพิ่มโดย ' + esc(m.by) : ''}</small></span>${icon('next')}</button>`).join('')) : ''}
-    ${sec('ชำระแล้วล่าสุด', 0, paid.map(b => `<div class="bp-item ok${b.id > bellSeen ? ' new' : ''}">
+    ${sec('ชำระแล้วล่าสุด', 0, paid.map(b => `<button type="button" class="bp-item ok${b.id > bellSeen ? ' new' : ''}" data-bb="${b.id}" aria-label="ดูบิล #${billNo(b)} โต๊ะ ${esc(b.table)}">
         <span class="bp-ic">${icon('check')}</span>
         <span class="bp-txt"><b>โต๊ะ ${esc(b.table)} ชำระแล้ว ฿${baht(b.total)}</b>
-          <small>${METHODS[b.method] || ''} · ${toDate(b.at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}${b.by ? ' · ' + esc(b.by) : ''} · บิล #${billNo(b)}</small></span></div>`).join(''), 'ยังไม่มีบิลที่ชำระวันนี้')}
+          <small>${METHODS[b.method] || ''} · ${toDate(b.at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}${b.by ? ' · ' + esc(b.by) : ''} · บิล #${billNo(b)}</small></span>${icon('next')}</button>`).join(''), 'ยังไม่มีบิลที่ชำระวันนี้')}
     </div>`;
   $('bellClose').onclick = closeBell;
   $('bellPop').querySelectorAll('[data-bt]').forEach(x => x.onclick = () => { closeBell(); showTab('tables'); openTable(Number(x.dataset.bt)); });
   $('bellPop').querySelectorAll('[data-bm]').forEach(x => x.onclick = () => { closeBell(); showTab('menu'); });
+  // a paid bill: its dishes and totals in the bill sheet, with reprint (and void etc. for those allowed)
+  $('bellPop').querySelectorAll('[data-bb]').forEach(x => x.onclick = async () => {
+    const d = await act(`bill&no=${x.dataset.bb}`);
+    if (!d) return;
+    closeBell();
+    // the sheet's buttons look the bill up in the report list
+    if (!report.bills.some(b => b.no === d.bill.no)) report.bills.push(d.bill);
+    viewBill(d.bill);
+  });
 }
 function openBell() {
   renderBell();

@@ -405,7 +405,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!str_starts_with($_SERVER['CONTENT_TYPE'] ?? '', 'application/json')) out(['error' => 'bad request'], 400);
     $in = json_decode(file_get_contents('php://input'), true);
     if (!is_array($in)) $in = [];
-} elseif (!in_array($a, ['state', 'ver', 'bills', 'dash', 'users', 'me', 'img', 'file', 'slip', 'g_menu'], true)) {
+} elseif (!in_array($a, ['state', 'ver', 'bill', 'bills', 'dash', 'users', 'me', 'img', 'file', 'slip', 'g_menu'], true)) {
     out(['error' => 'ต้องใช้ POST'], 405);
 }
 
@@ -931,6 +931,12 @@ try {
             q('DELETE FROM dining_tables WHERE id = ?', [$t['id']]);
         });
         break;
+    case 'bill':
+        // one bill, opened from the bell: anyone signed in may see the past day's, older ones need the report permission
+        need();
+        $b = q('SELECT b.*, u.name AS cashier FROM bills b LEFT JOIN users u ON u.id = b.cashier_id WHERE b.id = ?', [(int)($_GET['no'] ?? 0)])->fetch() ?: fail('ไม่พบบิล', 404);
+        if (!can('report') && strtotime($b['created_at']) < time() - 86400) fail('ไม่มีสิทธิ์ดูบิลนี้', 403);
+        out(['bill' => bill_out($b)]);
     case 'bills':
         need('report');
         // one day (date=) or a from..to range; older open pages still send date=
