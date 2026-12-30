@@ -809,7 +809,7 @@ try {
             foreach (['service', 'vat'] as $k) {
                 if (!is_numeric($in[$k] ?? 0) || $in[$k] < 0 || $in[$k] > 100) fail('Service / VAT ต้องอยู่ระหว่าง 0–100%');
             }
-            foreach (['name', 'addr', 'phone', 'service', 'vat', 'promptpay', 'footer', 'bank_name', 'bank_acct', 'bank_owner', 'qr_pin', 'qr_open_only', 'sound'] as $k) {
+            foreach (['name', 'addr', 'phone', 'service', 'vat', 'promptpay', 'footer', 'bank_name', 'bank_acct', 'bank_owner', 'qr_pin', 'qr_open_only', 'sound', 'use_kitchen'] as $k) {
                 if (array_key_exists($k, $in)) q('INSERT INTO settings (k, v) VALUES (?, ?) ON DUPLICATE KEY UPDATE v = VALUES(v)', [$k, str($in, $k, 500)]);
             }
         });

@@ -160,7 +160,7 @@ function renderModal() {
 
   const list = S.menu.filter(m => !curCat || m.cat === curCat);
   const c = calc(t.order, t.discount);
-  const pendingQty = t.order.reduce((a, i) => a + Math.max(0, i.qty - i.sent), 0);
+  const pendingQty = useKitchen() ? t.order.reduce((a, i) => a + Math.max(0, i.qty - i.sent), 0) : 0;
   const has = t.order.length > 0;
   const ids = waitIds(), wait = hasWait(t, ids);
   const itemsN = t.order.reduce((a, i) => a + i.qty, 0);
@@ -204,12 +204,12 @@ function renderModal() {
       <div class="cart-h">${icon('cart')}<b>ตะกร้า · โต๊ะ ${esc(t.name)}</b><small>${esc([t.resv && t.resv.name, guests].filter(Boolean).join(' · '))}</small>
         <button class="cart-min" id="cartMin" type="button" aria-label="ปิดตะกร้า">${icon('close')}</button></div>
       <div class="cart-b">
-        ${t.order.map(i => `<div class="cl${i.qty > i.sent ? ' new' : ''}">
+        ${t.order.map(i => `<div class="cl${pendingQty && i.qty > i.sent ? ' new' : ''}">
           <button class="cl-del" data-del="${i.id}" type="button" aria-label="ลบ ${esc(i.name)}">${icon('trash')}</button>
           <div class="cl-info">
             <b>${esc(i.name)}</b>
             <span class="cl-sub">฿${baht(i.price)}${i.qty > 1 ? ` · รวม ฿${baht(i.price * i.qty)}` : ''}</span>
-            ${i.guest || i.qty > i.sent || ids.has(i.menuId) ? `<span class="cl-tags">${i.guest ? tag('guest', 'ลูกค้าสั่ง') : ''}${i.qty > i.sent ? tag('', `ยังไม่ส่งครัว ${i.qty - i.sent}`) : ''}${ids.has(i.menuId)
+            ${i.guest || (pendingQty && i.qty > i.sent) || ids.has(i.menuId) ? `<span class="cl-tags">${i.guest ? tag('guest', 'ลูกค้าสั่ง') : ''}${pendingQty && i.qty > i.sent ? tag('', `ยังไม่ส่งครัว ${i.qty - i.sent}`) : ''}${ids.has(i.menuId)
               ? tag('wait', 'รออนุมัติราคา') + (can('menu') ? ` <button class="note" data-ok="${i.menuId}" type="button">อนุมัติ</button>` : '') : ''}</span>` : ''}
             <button class="note" data-note="${i.id}" type="button">${icon('edit')}${i.note ? esc(i.note) : '+ หมายเหตุ'}</button>
           </div>
@@ -318,7 +318,7 @@ function quickCash(total) {
 }
 function renderPay(t, b) {
   const c = calc(t.order, t.discount);
-  const pendingQty = t.order.reduce((a, i) => a + Math.max(0, i.qty - i.sent), 0);
+  const pendingQty = useKitchen() ? t.order.reduce((a, i) => a + Math.max(0, i.qty - i.sent), 0) : 0;
   const wait = hasWait(t, waitIds());
   const mixed = payMethod === 'mixed', takesCash = payMethod === 'cash' || mixed;
   const MICON = { cash: 'bill', transfer: 'qr', other: 'dots', mixed: 'coins' };

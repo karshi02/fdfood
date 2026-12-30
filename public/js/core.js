@@ -15,6 +15,8 @@ const toDate = s => new Date(String(s).replace(' ', 'T')); // MySQL DATETIME -> 
 
 let S = { settings: {}, menu: [], tables: [], permList: {} }, ME = null, ver = 0;
 const isOwner = () => !!ME && ME.role === 'admin';
+// small shops can turn the send-to-kitchen step off; on unless set to '0'
+const useKitchen = () => S.settings.use_kitchen !== '0';
 const can = p => !!ME && (ME.perms || []).includes(p);
 // an element marked data-perm="a b" shows when the user has any of those permissions
 const canAny = list => list.split(' ').some(can);

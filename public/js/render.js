@@ -64,7 +64,7 @@ function renderTables() {
     if (t.status === 'busy') {
       const mins = Math.max(0, Math.floor((Date.now() - toDate(t.openedAt)) / 60000));
       const ago = mins < 1 ? 'เพิ่งเปิด' : mins < 60 ? `${mins} น.` : `${Math.floor(mins / 60)} ชม.${mins % 60 ? ' ' + (mins % 60) + ' น.' : ''}`;
-      const unsent = t.order.some(i => i.qty > i.sent);
+      const unsent = useKitchen() && t.order.some(i => i.qty > i.sent);
       st = wait ? 'รออนุมัติราคา'
         : t.checked ? (sameTotal(t) ? 'รอชำระ' : 'ยอดเปลี่ยน')
         : !t.order.length && t.guestOpen ? 'รอลูกค้าสั่ง'

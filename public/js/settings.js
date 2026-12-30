@@ -101,7 +101,7 @@ function renderSettings() {
   renderChecklist();
 
   const sw = (el, on) => el.setAttribute('aria-checked', on ? 'true' : 'false');
-  sw($('sPin'), s.qr_pin === '1'); sw($('sOpenOnly'), s.qr_open_only === '1');
+  sw($('sKitchen'), s.use_kitchen !== '0'); sw($('sPin'), s.qr_pin === '1'); sw($('sOpenOnly'), s.qr_open_only === '1');
   const qr = shopQr();
   $('sQrPrev').innerHTML = qr ? `<img src="${esc(qr.url)}" alt="QR ร้าน">` : '<small class="muted">ยังไม่มีรูป</small>';
   $('sQrDel').classList.toggle('hidden', !qr);
@@ -148,6 +148,7 @@ async function flipSwitch(el, key, onMsg, offMsg) {
   el.disabled = false;
   if (d) toast(on ? onMsg : offMsg); else el.setAttribute('aria-checked', !on);
 }
+$('sKitchen').onclick = () => flipSwitch($('sKitchen'), 'use_kitchen', 'เปิดใช้ปุ่มส่งครัวแล้ว', 'ปิดปุ่มส่งครัวแล้ว — สั่งแล้วเก็บเงินได้เลย');
 $('sPin').onclick = () => flipSwitch($('sPin'), 'qr_pin', 'ลูกค้าต้องใส่ PIN แล้ว', 'ปิดการใส่ PIN แล้ว');
 // per device, not saved to the shop: kept in this browser only
 $('sPaid').setAttribute('aria-checked', paidSoundOn());
