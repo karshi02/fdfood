@@ -11,12 +11,14 @@ let opening = { pax: '', takeaway: false, opened: '' }, orderAt = '', payAt = ''
 // payView: the pay screen is showing instead of the order (as in POS-mongky); paidInfo: the "paid" screen after it
 // paying: a pay request is in flight, so a second tap can't send another one
 let payView = false, paidInfo = null, paying = false;
+// openPane: the free table's sheet shows "เปิดโต๊ะ" or "จองโต๊ะ", picked on a left / right switch
+let openPane = 'open';
 // datetime-local wants local time; toISOString() alone is UTC, 7 hours behind in Bangkok
 const nowLocal = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 // what every dish carries: it opens the table if it's the first one (the server ignores the opening fields otherwise)
 const dishExtra = () => ({ pax: Number(opening.pax) || null, takeaway: opening.takeaway ? 1 : 0, opened: isOwner() ? opening.opened : '', at: isOwner() ? orderAt : '' });
 function openTable(id, asDraft) {
-  cur = id; draft = !!asDraft; curCat = ''; curQ = ''; payMethod = 'cash'; cashIn = ''; xferIn = ''; resvTime = ''; orderAt = ''; payAt = ''; slip = ''; resvPax = ''; payView = false; paidInfo = null;
+  cur = id; draft = !!asDraft; curCat = ''; curQ = ''; payMethod = 'cash'; cashIn = ''; xferIn = ''; resvTime = ''; orderAt = ''; payAt = ''; slip = ''; resvPax = ''; payView = false; paidInfo = null; openPane = 'open';
   const t = S.tables.find(x => x.id === id);
   opening = { pax: t && t.resv ? String(t.resv.pax || '') : '', takeaway: false, opened: '' };
   showSheet(); renderModal();
@@ -91,8 +93,13 @@ function renderModal() {
 
   if (t.status !== 'busy' && !draft) {
     const r = t.resv || { time: '', pax: 2 };
-    b.innerHTML = `<div class="card openform">
-      <h2>เปิดโต๊ะ</h2>
+    const right = openPane === 'resv';
+    b.innerHTML = `<div class="oseg${right ? ' right' : ''}" role="tablist" aria-label="เปิดโต๊ะหรือจองโต๊ะ">
+      <span class="oseg-ind" aria-hidden="true"></span>
+      <button type="button" role="tab" id="segOpen" aria-selected="${!right}" aria-controls="paneOpen" data-pane="open">${icon('cloche')}<span>เปิดโต๊ะ</span></button>
+      <button type="button" role="tab" id="segResv" aria-selected="${right}" aria-controls="paneResv" data-pane="resv">${icon('calendar')}<span>${t.status === 'resv' ? 'ข้อมูลการจอง' : 'จองโต๊ะ'}</span></button>
+    </div>
+    <div class="card openform${right ? ' hidden' : ''}" id="paneOpen" role="tabpanel" aria-labelledby="segOpen">
       <div class="row">
         <div><label for="oPax">จำนวนลูกค้า (คน)</label>${paxField('oPax', opening.pax)}</div>
         ${isOwner() ? `<div><label>วัน-เวลาเปิดโต๊ะ <small class="muted">(เว้นว่าง = ตอนนี้)</small></label>${calField('oOpened', opening.opened, { time: true, empty: 'เวลาตอนนี้' })}</div>` : ''}
@@ -104,16 +111,22 @@ function renderModal() {
       <div class="actions"><button class="btn brand" id="open" type="button">${icon('cloche')}<span>เปิดโต๊ะ / เริ่มสั่งอาหาร</span></button>
         <button class="btn ok" id="openQr" type="button">${icon('qr')}<span>เปิดให้ลูกค้าสแกนสั่ง</span></button></div>
     </div>
-    <div class="card resvform">
-      <h2>${t.status === 'resv' ? 'ข้อมูลการจอง' : 'จองโต๊ะ'}</h2>
+    <div class="card resvform${right ? '' : ' hidden'}" id="paneResv" role="tabpanel" aria-labelledby="segResv">
       <div class="row">
         <div><label>วัน-เวลา</label>${calField('rTime', resvTime || String(r.time || nowLocal()).replace(' ', 'T').slice(0, 16), { time: true, future: true })}</div>
         <div><label for="rPax">จำนวนคน</label>${paxField('rPax', resvPax || r.pax)}</div>
       </div>
       <div class="actions">
-        <button class="btn" id="rSave">${t.status === 'resv' ? 'บันทึกการจอง' : 'จองโต๊ะ'}</button>
+        <button class="btn brand" id="rSave">${t.status === 'resv' ? 'บันทึกการจอง' : 'จองโต๊ะ'}</button>
         ${t.status === 'resv' ? '<button class="btn danger" id="rCancel">ยกเลิกการจอง</button>' : ''}
       </div></div>`;
+    // the switch: the circle slides over, the other form slides in from its side
+    b.querySelectorAll('[data-pane]').forEach(x => x.onclick = () => {
+      if (openPane === x.dataset.pane) return;
+      openPane = x.dataset.pane; renderModal();
+      const p = $(openPane === 'resv' ? 'paneResv' : 'paneOpen'), dir = openPane === 'resv' ? 'in-r' : 'in-l';
+      if (!calm()) { p.classList.add(dir); p.addEventListener('animationend', () => p.classList.remove(dir), { once: true }); }
+    });
     $('oPax').oninput = e => { opening.pax = e.target.value; };
     bindPax();
     if ($('oOpened')) $('oOpened').oninput = e => { opening.opened = e.target.value; };

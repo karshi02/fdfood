@@ -298,3 +298,18 @@
 @keyframes modal-out { to { background-color: transparent; } }
 @keyframes sheet-up { from { transform: translateY(100vh); } }
 @keyframes sheet-down { to { transform: translateY(100vh); } }
+
+/* free table: a left / right switch between opening it now and booking it */
+.oseg { position: relative; display: grid; grid-template-columns: 1fr 1fr; padding: 4px; margin-bottom: 12px; border-radius: 99px;
+  background: rgba(0, 0, 0, .28); border: 1px solid var(--glass-line); }
+.oseg button { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; border: 0; border-radius: 99px;
+  background: none; color: var(--on-dark-muted); font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; transition: color .25s; }
+.oseg button .ic { width: 20px; height: 20px; }
+.oseg button[aria-selected="true"] { color: var(--brand-ink); }
+.oseg-ind { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px); border-radius: 99px;
+  background: linear-gradient(180deg, #fff0cc, var(--gold) 60%, var(--gold-2)); box-shadow: 0 4px 12px rgba(0, 0, 0, .35);
+  transition: transform .4s cubic-bezier(.34, 1.3, .64, 1); }
+.oseg.right .oseg-ind { transform: translateX(100%); }
+.sheet .card.in-r { animation: tab-in-r .32s cubic-bezier(.2, .7, .3, 1); }
+.sheet .card.in-l { animation: tab-in-l .32s cubic-bezier(.2, .7, .3, 1); }
+@media (prefers-reduced-motion: reduce) { .oseg-ind { transition: none; } }
