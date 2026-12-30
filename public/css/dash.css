@@ -100,3 +100,34 @@
 #dDays .dday { white-space: nowrap; }
 #dDays .dgo { width: 20px; padding-left: 0; color: var(--muted); }
 #dDays .dgo .ic { width: 16px; height: 16px; }
+
+/* one day's sheet: springs up from the bottom, scrolls inside */
+.daymodal { align-items: flex-end; padding: 0; }
+.daysheet { max-width: 640px; width: 100%; max-height: 90vh; min-height: 0 !important; overflow-y: auto; border-radius: 24px 24px 0 0 !important;
+  padding: 16px 16px calc(20px + env(safe-area-inset-bottom)) !important; background: var(--card) !important; color: var(--ink) !important; }
+@media (min-width: 761px) { .daymodal { align-items: center; padding: 16px; } .daysheet { border-radius: 24px !important; } }
+.ds2-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; position: sticky; top: -16px; background: var(--card); padding: 4px 0; z-index: 1; }
+.ds2-head h2 { margin: 0; font-size: 19px; }
+.ds2-x { width: 40px; height: 40px; border-radius: 12px; border: 0; background: var(--brand-soft); color: var(--brand-ink); display: grid; place-items: center; cursor: pointer; }
+.ds2-x .ic { width: 20px; height: 20px; }
+.ds2-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.ds2-stat { background: var(--brand-soft); border-radius: 14px; padding: 10px; min-width: 0; }
+.ds2-stat small { display: block; color: var(--muted); font-size: 12px; }
+.ds2-stat b { font-size: 17px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; display: block; }
+.ds2-stat b small { display: inline; font-size: 11px; color: var(--muted); }
+.ds2-stat.inc b { color: var(--free); } .ds2-stat.exp b { color: var(--danger); }
+.ds2-meth, .ds2-bal { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.ds2-meth span, .ds2-bal span { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 99px; border: 1px solid var(--line); font-size: 14px; }
+.ds2-bal span .ic { width: 16px; height: 16px; }
+.ds2-h { margin: 16px 0 8px; font-size: 16px; } .ds2-h small { font-weight: 400; color: var(--muted); font-size: 13px; }
+.ds2-bill { width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 6px; border-radius: 14px; border: 1px solid var(--line);
+  background: var(--card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.ds2-bill:hover { border-color: var(--brand-line); background: var(--brand-soft); }
+.ds2-bill > .ic { width: 16px; height: 16px; color: var(--muted); flex: 0 0 auto; }
+.ds2-no { font-weight: 700; color: var(--brand-ink); font-variant-numeric: tabular-nums; flex: 0 0 auto; }
+.ds2-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; } .ds2-mid small { color: var(--muted); font-size: 13px; }
+.ds2-amt { font-variant-numeric: tabular-nums; }
+.ds2-bill.void { opacity: .6; } .ds2-bill.void .ds2-amt { text-decoration: line-through; }
+.ds2-exp { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.ds2-exp span { display: flex; flex-direction: column; } .ds2-exp small { color: var(--muted); font-size: 13px; }
+@media (max-width: 480px) { .ds2-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

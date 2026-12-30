@@ -58,7 +58,7 @@ function renderDash() {
   // closing balance of each day, once a starting balance exists (blank before it)
   const bal = dash.money.days, hasBal = Object.keys(bal).length > 0;
   document.querySelectorAll('#tab-dash .dbal').forEach(th => th.classList.toggle('hidden', !hasBal));
-  // tap a day: the sales tab for that day, with every bill to open and fix
+  // tap a day: a sheet springs up with that day's sales, every bill (open one to fix it), expenses and closing money
   const thisYear = new Date().getFullYear();
   $('dDays').innerHTML = days.slice().reverse().map(x => `<tr class="dayrow" data-day="${x.k}" tabindex="0" role="button" aria-label="ดูบิลวันที่ ${thDay(x.k, { day: 'numeric', month: 'long' })}">
     <td class="dday">${thDay(x.k, { weekday: 'short', day: 'numeric', month: 'short', ...(Number(x.k.slice(0, 4)) !== thisYear ? { year: '2-digit' } : {}) })}</td>
@@ -66,7 +66,7 @@ function renderDash() {
     <td class="num" style="color:${x.income - x.expense < 0 ? 'var(--danger)' : 'inherit'}">${baht(x.income - x.expense)}</td>
     ${hasBal ? `<td class="num">${bal[x.k] ? baht(bal[x.k].cash) : '-'}</td><td class="num">${bal[x.k] ? baht(bal[x.k].bank) : '-'}</td>` : ''}<td class="dgo">${icon('next')}</td></tr>`).join('');
   $('dDays').querySelectorAll('[data-day]').forEach(r => {
-    const go = () => { rPicked = true; rBackToDash = true; setRange(r.dataset.day, r.dataset.day); showTab('report'); window.scrollTo(0, 0); };
+    const go = () => openDay(r.dataset.day);
     r.onclick = go; r.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
   });
 
@@ -289,4 +289,63 @@ function renderMoney() {
     }
     if (d) { moneyForm = null; loadDash(); }
   };
+}
+
+/* ---------- one day, in a sheet that springs up from the bottom ---------- */
+let dayOpen = null; // the day showing in the sheet, so a change to one of its bills can redraw it
+async function openDay(k) {
+  dayOpen = k;
+  const m = $('daySheet');
+  $('dsTitle').textContent = thDay(k, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  $('dsBody').innerHTML = '<p class="muted">กำลังโหลด…</p>';
+  if (m.classList.contains('hidden')) {
+    m.classList.remove('hidden', 'closing');
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      m.classList.add('opening');
+      m.querySelector('.sheet').addEventListener('animationend', () => m.classList.remove('opening'), { once: true });
+    }
+  }
+  const d = await act(`bills&from=${k}&to=${k}`);
+  if (!d || dayOpen !== k) return;
+  // the bill sheet's buttons look bills up in the report list
+  d.bills.forEach(b => { if (!report.bills.some(x => x.no === b.no)) report.bills.push(b); });
+  renderDay(k, d.bills);
+}
+function closeDay() {
+  const m = $('daySheet');
+  dayOpen = null;
+  if (m.classList.contains('hidden')) return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return m.classList.add('hidden');
+  m.classList.remove('opening'); m.classList.add('closing');
+  m.querySelector('.sheet').addEventListener('animationend', () => { if (m.classList.contains('closing')) m.classList.replace('closing', 'hidden'); }, { once: true });
+}
+$('dsClose').onclick = closeDay;
+$('daySheet').onclick = e => { if (e.target.id === 'daySheet') closeDay(); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && dayOpen && $('billView').classList.contains('hidden')) closeDay(); });
+function renderDay(k, bills) {
+  const ok = bills.filter(b => !b.void), total = ok.reduce((a, b) => a + b.total, 0);
+  const exps = dash.expenses.filter(e => e.date === k), exp = exps.reduce((a, e) => a + e.amount, 0);
+  const byMethod = {};
+  ok.forEach(b => {
+    if (b.method === 'mixed') { byMethod.cash = (byMethod.cash || 0) + b.total - b.transfer; byMethod.transfer = (byMethod.transfer || 0) + b.transfer; }
+    else byMethod[b.method] = (byMethod[b.method] || 0) + b.total;
+  });
+  const bal = dash.money.days[k];
+  const stat = (label, v, cls = '') => `<div class="ds2-stat ${cls}"><small>${label}</small><b class="money">${v}</b></div>`;
+  $('dsBody').innerHTML = `
+    <div class="ds2-stats">
+      ${stat('ยอดขาย', '฿' + baht(total), 'inc')}${stat('รายจ่าย', '฿' + baht(exp), 'exp')}
+      ${stat('กำไร', (total - exp < 0 ? '-฿' : '฿') + baht(Math.abs(total - exp)), total - exp < 0 ? 'exp' : 'inc')}
+      ${stat('บิล', ok.length + (bills.length > ok.length ? ` <small>(ยกเลิก ${bills.length - ok.length})</small>` : ''))}
+    </div>
+    ${Object.keys(byMethod).length ? `<div class="ds2-meth">${Object.entries(byMethod).map(([mk, v]) => `<span>${METHODS[mk] || mk} <b class="money">฿${baht(v)}</b></span>`).join('')}</div>` : ''}
+    ${bal ? `<div class="ds2-bal"><span>${icon('cash')}เงินสดสิ้นวัน <b class="money">฿${baht(bal.cash)}</b></span><span>${icon('wallet')}ธนาคารสิ้นวัน <b class="money">฿${baht(bal.bank)}</b></span></div>` : ''}
+    <h3 class="ds2-h">บิล <small>กดเพื่อดูรายการและแก้ไข</small></h3>
+    <div class="ds2-bills">${bills.slice().reverse().map(b => `<button type="button" class="ds2-bill${b.void ? ' void' : ''}" data-dbill="${b.no}">
+        <span class="ds2-no">#${billNo(b)}</span>
+        <span class="ds2-mid"><b>โต๊ะ ${esc(b.table)}</b><small>${toDate(b.date).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })} · ${b.void ? 'ยกเลิก' : METHODS[b.method] || b.method}${b.cashier ? ' · ' + esc(b.cashier) : ''}</small></span>
+        <b class="ds2-amt money">฿${baht(b.total)}</b>${icon('next')}</button>`).join('') || '<p class="muted">ไม่มีบิลวันนี้</p>'}</div>
+    ${exps.length ? `<h3 class="ds2-h">รายจ่าย</h3><div class="ds2-exps">${exps.map(e => `<div class="ds2-exp"><span><b>${esc(e.cat)}</b>${e.source === 'bank' ? ' <span class="tag xsrc">โอน</span>' : ''}<small>${esc(e.note)}</small></span><b class="money">฿${baht(e.amount)}</b></div>`).join('')}</div>` : ''}`;
+  $('dsBody').querySelectorAll('[data-dbill]').forEach(x => x.onclick = () => viewBill(report.bills.find(b => b.no == x.dataset.dbill)));
+  $('daySheet').classList.toggle('hidemoney', dashHide);
 }
