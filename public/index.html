@@ -56,7 +56,8 @@
     </div>
     <div class="who">
       <div class="roundbtns">
-        <button class="round" id="bellBtn" type="button" title="เมนูรออนุมัติราคา" data-perm="menu"><i data-ic="bell"></i><span class="dot hidden" id="bellDot"></span></button>
+        <button class="round" id="bellBtn" type="button" title="แจ้งเตือน" aria-haspopup="dialog" aria-expanded="false" aria-controls="bellPop"><i data-ic="bell"></i><span class="bellnum hidden" id="bellDot"></span></button>
+        <div class="bellpop hidden" id="bellPop" role="dialog" aria-label="แจ้งเตือน"></div>
         <span class="sep"></span>
         <button class="round" id="acctBtn" type="button" title="บัญชีผู้ใช้"><i data-ic="gear"></i></button>
         <div class="acct hidden" id="acctMenu">
@@ -385,11 +386,13 @@
 
 <div id="receipt"></div>
 
+<div class="belltoast hidden" id="bellToast" role="status" aria-live="polite"></div>
 <script src="js/icons.js"></script>
 <script src="js/bottomnav.js"></script>
 <script src="js/press.js"></script>
 <script src="js/core.js"></script>
 <script src="js/render.js"></script>
+<script src="js/bell.js"></script>
 <script src="js/sounds.js"></script>
 <script src="js/calendar.js"></script>
 <script src="js/report.js"></script>

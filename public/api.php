@@ -249,7 +249,12 @@ function state(): array {
     }
     $files = array_map(fn($f) => ['k' => $f['k'], 'name' => $f['name'], 'url' => "api.php?a=file&k={$f['k']}&v={$f['ver']}"],
         q('SELECT k, name, ver FROM files ORDER BY k')->fetchAll());
-    return ['ver' => ver(), 'me' => $me, 'permList' => PERMS, 'settings' => settings(), 'menu' => $menu, 'tables' => $tables, 'files' => $files];
+    // the bell lists the last bills paid in the past day
+    $paid = array_map(fn($b) => ['id' => (int)$b['id'], 'no' => (int)$b['bill_no'], 'table' => $b['table_name'], 'total' => (float)$b['total'],
+        'method' => $b['method'], 'at' => $b['created_at'], 'by' => (string)$b['by']],
+        q("SELECT b.id, b.bill_no, b.table_name, b.total, b.method, b.created_at, u.name AS `by` FROM bills b LEFT JOIN users u ON u.id = b.cashier_id
+           WHERE b.void = 0 AND b.created_at >= NOW() - INTERVAL 1 DAY ORDER BY b.id DESC LIMIT 15")->fetchAll());
+    return ['ver' => ver(), 'me' => $me, 'permList' => PERMS, 'settings' => settings(), 'menu' => $menu, 'tables' => $tables, 'files' => $files, 'paid' => $paid];
 }
 
 function bill_out(array $b): array {

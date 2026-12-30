@@ -13,8 +13,6 @@ function render() {
   const waitN = can('menu') ? S.menu.filter(m => m.pending).length : 0;
   $('menuBadge').textContent = waitN;
   $('menuBadge').classList.toggle('hidden', !waitN);
-  $('bellDot').classList.toggle('hidden', !waitN);
-  $('bellBtn').title = waitN ? `เมนูรออนุมัติราคา ${waitN} รายการ` : 'ไม่มีเมนูรออนุมัติ';
   renderTables();
   // a category dropdown that is open would close if the list re-rendered under it (sync every 3 s)
   if (!document.activeElement || !document.activeElement.classList.contains('mcatsel')) renderMenu();
@@ -262,7 +260,6 @@ $('bulkSave').onclick = async () => {
 };
 
 /* ---------- header: bell + account menu ---------- */
-$('bellBtn').onclick = () => showTab('menu');
 $('acctBtn').onclick = e => { e.stopPropagation(); $('acctMenu').classList.toggle('hidden'); };
 document.addEventListener('click', e => { if (!$('acctMenu').contains(e.target)) $('acctMenu').classList.add('hidden'); });
 

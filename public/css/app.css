@@ -416,3 +416,42 @@ main > section > .row label, main > section > h2, main > section > p.muted { col
 .tbl .ttag { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 99px; background: var(--brand-soft); color: var(--brand-ink); }
 .tbl .ttag.warn { background: #fee2e2; color: #b91c1c; }
 .tbl .tact { margin-top: auto; }
+
+/* bell: count badge, the list that drops from it, and the short "paid" message */
+.bellnum { position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 99px; display: grid; place-items: center;
+  background: #ff4d5e; color: #fff; font-size: 12px; font-weight: 800; box-shadow: 0 0 0 2px var(--page-1); }
+.roundbtns { position: relative; }
+.bellpop { position: absolute; top: calc(100% + 10px); right: 0; z-index: 30; width: min(380px, calc(100vw - 24px)); max-height: min(70vh, 560px);
+  display: flex; flex-direction: column; background: var(--card); color: var(--ink); border-radius: 20px; border: 1px solid var(--line);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, .45); overflow: hidden; animation: bell-in .22s ease-out; transform-origin: top right; }
+@keyframes bell-in { from { opacity: 0; transform: translateY(-6px) scale(.97); } }
+.bp-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid var(--line); font-size: 17px; }
+.bp-x { width: 36px; height: 36px; border-radius: 10px; border: 0; background: var(--brand-soft); color: var(--brand-ink); display: grid; place-items: center; cursor: pointer; }
+.bp-x .ic { width: 18px; height: 18px; }
+.bp-body { overflow-y: auto; padding: 6px 12px 12px; }
+.bellpop h3 { display: flex; align-items: center; gap: 6px; margin: 10px 2px 6px; font-size: 14px; color: var(--muted); }
+.bellpop h3 span { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; display: grid; place-items: center; background: var(--brand); color: #fff; font-size: 12px; }
+.bp-item { width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px; margin-bottom: 6px; border-radius: 14px; border: 1px solid var(--line);
+  background: var(--card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+div.bp-item { cursor: default; }
+.bp-item > .ic { width: 16px; height: 16px; color: var(--muted); flex: 0 0 auto; }
+.bp-ic { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; flex: 0 0 auto; background: var(--brand-soft); color: var(--brand-ink); }
+.bp-ic .ic { width: 18px; height: 18px; }
+.bp-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.bp-txt b { font-size: 15px; }
+.bp-txt small { color: var(--muted); font-size: 13px; }
+.bp-item.warn { border-color: #fdba74; background: #fff7ed; } .bp-item.warn .bp-ic { background: #ffedd5; color: #c2410c; }
+.bp-item.late { border-color: #fca5a5; background: #fef2f2; } .bp-item.late .bp-ic { background: #fee2e2; color: #b91c1c; }
+.bp-item.ok .bp-ic { background: #dcfce7; color: #15803d; }
+.bp-item.new { border-color: #86efac; box-shadow: inset 3px 0 0 #22c55e; }
+.bp-empty { margin: 4px 2px 8px; color: var(--muted); font-size: 14px; }
+.belltoast { position: fixed; top: calc(12px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 60; width: min(420px, calc(100vw - 24px));
+  display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 18px; background: #fff; color: var(--ink); border: 2px solid #86efac;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .4); cursor: pointer; animation: toast-down .35s cubic-bezier(.34, 1.3, .64, 1); transition: opacity .3s, transform .3s; }
+.belltoast.out { opacity: 0; transform: translate(-50%, -12px); }
+@keyframes toast-down { from { opacity: 0; transform: translate(-50%, -20px); } }
+.belltoast span { display: flex; flex-direction: column; }
+.belltoast small { color: var(--muted); }
+.bt-ic { width: 40px; height: 40px; border-radius: 50%; display: grid !important; place-items: center; background: #dcfce7; color: #15803d; flex: 0 0 auto; }
+.bt-ic .ic { width: 22px; height: 22px; }
+@media (prefers-reduced-motion: reduce) { .bellpop, .belltoast { animation: none; } }
