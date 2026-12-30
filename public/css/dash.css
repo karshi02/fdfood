@@ -139,3 +139,6 @@
 .bvacts .bv-eh { flex-basis: 100%; display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--brand-ink); }
 .bvacts .bv-eh .ic { width: 16px; height: 16px; }
 .bvacts { padding: 12px; border-radius: 14px; background: var(--brand-soft); }
+.bvacts .owneract { flex-wrap: wrap; justify-content: flex-start; }
+.bvacts .btn { display: inline-flex; flex-direction: row; align-items: center; gap: 4px; }
+.bvacts .btn .ic, .bvacts .btn svg { width: 16px; height: 16px; flex: none; }

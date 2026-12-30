@@ -57,6 +57,7 @@ function billActs(b, withPrint = true) {
     ${b.void ? '' : `<button class="btn danger sm" data-void="${b.no}">ยกเลิก</button>`}
     ${!b.void && isOwner() ? `<div class="owneract">
       <select data-method="${b.no}" title="เปลี่ยนวิธีชำระ">${PAY_METHODS.concat(PAY_METHODS.includes(b.method) ? [] : [b.method]).map(k => `<option value="${k}" ${k === b.method ? 'selected' : ''}>${METHODS[k]}</option>`).join('')}</select>
+      <button class="btn ok sm" data-addmore="${b.no}">${icon('plus')}เพิ่มเมนู</button>
       <button class="btn warn sm" data-reopen="${b.no}">เปิดบิลชำระใหม่</button></div>` : ''}`;
 }
 // done(): close the bill sheet before a change reloads the list under it
@@ -70,16 +71,22 @@ function bindBillActs(root, done = () => {}) {
     if (await act('bill_method', { no, method: s.value })) { done(); toast(`บิล #${billNo(bill)} เปลี่ยนเป็น ${METHODS[s.value]} แล้ว`); loadReport(); }
     else s.value = bill.method;
   });
-  root.querySelectorAll('[data-reopen]').forEach(b => b.onclick = async () => {
-    const no = Number(b.dataset.reopen), bill = report.bills.find(x => x.no === no);
-    if (!confirm(`เปิดบิล #${billNo(bill)} (โต๊ะ ${bill.table} ฿${baht(bill.total)}) เพื่อชำระใหม่?\nบิลนี้จะถูกบันทึกเป็น "ยกเลิก" และรายการทั้งหมดจะกลับไปที่โต๊ะ ${bill.table}`)) return;
+  // reopen puts the dishes back on the table; "add more" also lands on the menu so new dishes go on before paying again
+  const reopen = async (no, more) => {
+    const bill = report.bills.find(x => x.no === no);
+    if (!confirm(more
+      ? `เพิ่มเมนูในบิล #${billNo(bill)} (โต๊ะ ${bill.table} ฿${baht(bill.total)})?\nบิลเดิมจะถูกบันทึกเป็น "ยกเลิก" รายการทั้งหมดกลับไปที่โต๊ะ ${bill.table} — เพิ่มเมนูแล้วชำระใหม่เป็นบิลใหม่`
+      : `เปิดบิล #${billNo(bill)} (โต๊ะ ${bill.table} ฿${baht(bill.total)}) เพื่อชำระใหม่?\nบิลนี้จะถูกบันทึกเป็น "ยกเลิก" และรายการทั้งหมดจะกลับไปที่โต๊ะ ${bill.table}`)) return;
     const d = await act('bill_reopen', { no });
     if (!d) return;
     done();
-    toast(`เปิดบิล #${billNo(bill)} ที่โต๊ะ ${bill.table} แล้ว — ชำระใหม่ได้เลย`);
+    toast(more ? `โต๊ะ ${bill.table}: เลือกเมนูเพิ่ม แล้วกดชำระเงิน` : `เปิดบิล #${billNo(bill)} ที่โต๊ะ ${bill.table} แล้ว — ชำระใหม่ได้เลย`);
     loadReport();
     showTab('tables'); openTable(d.table);
-  });
+    if (more) { cartOpen = false; renderModal(); }
+  };
+  root.querySelectorAll('[data-reopen]').forEach(b => b.onclick = () => reopen(Number(b.dataset.reopen), false));
+  root.querySelectorAll('[data-addmore]').forEach(b => b.onclick = () => reopen(Number(b.dataset.addmore), true));
   root.querySelectorAll('[data-void]').forEach(b => b.onclick = async () => {
     const shown = billNo(report.bills.find(x => x.no == b.dataset.void));
     if (confirm(`ยกเลิกบิล #${shown}? ยอดจะไม่นับรวมยอดขาย`) && await act('bill_void', { no: Number(b.dataset.void) })) { done(); loadReport(); toast(`ยกเลิกบิล #${shown} แล้ว`); }
