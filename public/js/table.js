@@ -13,12 +13,14 @@ let opening = { pax: '', takeaway: false, opened: '' }, orderAt = '', payAt = ''
 let payView = false, paidInfo = null, paying = false;
 // openPane: the free table's sheet shows "เปิดโต๊ะ" or "จองโต๊ะ", picked on a left / right switch
 let openPane = 'open';
+// cartOpen: the order list pulled up over the menu (null: decide on first render — open when the table has dishes)
+let cartOpen = null;
 // datetime-local wants local time; toISOString() alone is UTC, 7 hours behind in Bangkok
 const nowLocal = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 // what every dish carries: it opens the table if it's the first one (the server ignores the opening fields otherwise)
 const dishExtra = () => ({ pax: Number(opening.pax) || null, takeaway: opening.takeaway ? 1 : 0, opened: isOwner() ? opening.opened : '', at: isOwner() ? orderAt : '' });
 function openTable(id, asDraft) {
-  cur = id; draft = !!asDraft; curCat = ''; curQ = ''; payMethod = 'cash'; cashIn = ''; xferIn = ''; resvTime = ''; orderAt = ''; payAt = ''; slip = ''; resvPax = ''; payView = false; paidInfo = null; openPane = 'open';
+  cur = id; draft = !!asDraft; curCat = ''; curQ = ''; payMethod = 'cash'; cashIn = ''; xferIn = ''; resvTime = ''; orderAt = ''; payAt = ''; slip = ''; resvPax = ''; payView = false; paidInfo = null; openPane = 'open'; cartOpen = null;
   const t = S.tables.find(x => x.id === id);
   // guests start at 1 (a booking's head count when there is one); − / + or typing changes it
   opening = { pax: t && t.resv ? String(t.resv.pax || 1) : '1', takeaway: false, opened: '' };
@@ -71,7 +73,6 @@ function bindPax() {
   });
 }
 
-let orderSeen = null; // IntersectionObserver for the order card (phone floating bars)
 function renderModal() {
   const t = S.tables.find(x => x.id === cur);
   if (!t) return closeModal();
@@ -171,7 +172,12 @@ function renderModal() {
   // guests / dine-in or takeaway: the table's own once open, the open form's while still a draft
   const g = t.status === 'busy' ? { pax: t.pax, takeaway: t.takeaway } : { pax: Number(opening.pax) || null, takeaway: opening.takeaway };
   const guests = [g.pax ? g.pax + ' คน' : '', g.takeaway ? 'สั่งกลับบ้าน' : 'ทานที่ร้าน'].filter(Boolean).join(' · ');
-  b.innerHTML = `<div class="split osheet">
+  if (cartOpen === null) cartOpen = has;
+  // how many of each dish are on the bill, shown as a badge on its menu card
+  const onBill = {};
+  t.order.forEach(i => { onBill[i.menuId] = (onBill[i.menuId] || 0) + i.qty; });
+  const tag = (cls, txt) => `<span class="tag ${cls}">${txt}</span>`;
+  b.innerHTML = `<div class="osheet2${cartOpen ? ' cart-open' : ''}">
     <div class="mpane">
       <div class="msearch">
         <label class="sbox">${icon('search')}<input id="search" placeholder="ค้นหาเมนู..." autocomplete="off" value="${esc(curQ)}"></label>
@@ -186,69 +192,66 @@ function renderModal() {
         <div class="actions"><button class="btn brand sm" id="qaOrder">บันทึก + สั่งเลย</button><button class="btn ghost sm" id="qaOnly">บันทึกเมนูอย่างเดียว</button></div>
       </div>
       <div class="ctiles">${['', ...cats()].map(k => `<button class="ctile ${k === curCat ? 'on' : ''}" data-cat="${esc(k)}" type="button">${icon(k ? catIcon(k) : 'cloche')}<span>${esc(k || 'ทั้งหมด')}</span></button>`).join('')}</div>
-      <div class="menu-grid photo" id="mGrid">${list.map(m => `<button class="mi${m.out ? ' out' : ''}${curQ && !m.name.toLowerCase().includes(curQ) ? ' hidden' : ''}" data-add="${m.id}" data-n="${esc(m.name.toLowerCase())}" type="button" ${m.out ? 'disabled' : ''}>
+      <div class="menu-grid photo" id="mGrid">${list.map(m => `<button class="mi${m.out ? ' out' : ''}${onBill[m.id] ? ' picked' : ''}${curQ && !m.name.toLowerCase().includes(curQ) ? ' hidden' : ''}" data-add="${m.id}" data-n="${esc(m.name.toLowerCase())}" type="button" ${m.out ? 'disabled' : ''}>
           ${thumb(m.image, m.cat + ' ' + m.name, 'mimg')}
           <span class="mtext"><span class="mname">${esc(m.name)}</span><b>${m.out ? 'หมด' : '฿' + baht(m.price)}</b></span>
           <span class="madd">${icon('plus')}</span>
+          ${onBill[m.id] ? `<span class="mqty" aria-label="ในบิล ${onBill[m.id]}">${onBill[m.id]}</span>` : ''}
         </button>`).join('') || '<p class="mempty">ไม่มีเมนู</p>'}</div>
     </div>
-    <div class="opane" id="orderCard">
-      <section class="osec">
-        <div class="osec-h">${icon('cart')}<span>รายการที่สั่ง</span><small>${esc([t.resv && t.resv.name, guests].filter(Boolean).join(' · '))}</small></div>
+
+    <section class="cart" id="orderCard" aria-label="รายการในบิล">
+      <div class="cart-h">${icon('cart')}<b>ตะกร้า · โต๊ะ ${esc(t.name)}</b><small>${esc([t.resv && t.resv.name, guests].filter(Boolean).join(' · '))}</small>
+        <button class="cart-min" id="cartMin" type="button" aria-label="ย่อตะกร้า">${icon('minus')}</button></div>
+      <div class="cart-b">
+        ${t.order.map(i => `<div class="cl${i.qty > i.sent ? ' new' : ''}">
+          <button class="cl-del" data-del="${i.id}" type="button" aria-label="ลบ ${esc(i.name)}">${icon('trash')}</button>
+          <div class="cl-info">
+            <b>${esc(i.name)}</b>
+            <span class="cl-sub">฿${baht(i.price)}${i.qty > 1 ? ` · รวม ฿${baht(i.price * i.qty)}` : ''}</span>
+            ${i.guest || i.qty > i.sent || ids.has(i.menuId) ? `<span class="cl-tags">${i.guest ? tag('guest', 'ลูกค้าสั่ง') : ''}${i.qty > i.sent ? tag('', `ยังไม่ส่งครัว ${i.qty - i.sent}`) : ''}${ids.has(i.menuId)
+              ? tag('wait', 'รออนุมัติราคา') + (can('menu') ? ` <button class="note" data-ok="${i.menuId}" type="button">อนุมัติ</button>` : '') : ''}</span>` : ''}
+            <button class="note" data-note="${i.id}" type="button">${icon('edit')}${i.note ? esc(i.note) : '+ หมายเหตุ'}</button>
+          </div>
+          <div class="cl-q"><button data-q="${i.id}" data-d="-1" type="button" aria-label="ลด ${esc(i.name)}">${icon('minus')}</button><span>${i.qty}</span><button data-q="${i.id}" data-d="1" type="button" aria-label="เพิ่ม ${esc(i.name)}">${icon('plus')}</button></div>
+        </div>`).join('') || '<p class="oempty">ยังไม่มีรายการ — กดเมนูเพื่อสั่ง</p>'}
         ${isOwner() ? `<div class="ownat"><label>เวลาสั่ง <small class="muted">(เว้นว่าง = ตอนนี้)</small></label>${calField('orderAt', orderAt, { time: true, empty: 'เวลาตอนนี้' })}</div>` : ''}
-        <div class="osec-b">
-          ${t.order.map(i => `<div class="oi">
-            ${thumb((S.menu.find(m => m.id === i.menuId) || {}).image, catOf(i.menuId, i.name), 'oimg')}
-            <div class="oinfo">
-              <div class="oname">${esc(i.name)}${i.guest ? '<span class="tag guest">ลูกค้าสั่ง</span>' : ''}${i.qty > i.sent ? `<span class="tag">ใหม่ ${i.qty - i.sent}</span>` : ''}${ids.has(i.menuId)
-                ? `<span class="tag wait">รออนุมัติราคา</span>${can('menu') ? ` <button class="note" data-ok="${i.menuId}">อนุมัติ</button>` : ''}` : ''}</div>
-              <div class="oprice">฿${baht(i.price)}</div>
-              <button class="note" data-note="${i.id}">${icon('edit')}${i.note ? esc(i.note) : '+ หมายเหตุ'}</button>
-            </div>
-            <div class="oqty"><button data-q="${i.id}" data-d="-1" aria-label="ลด">${icon('minus')}</button><span>${i.qty}</span><button data-q="${i.id}" data-d="1" aria-label="เพิ่ม">${icon('plus')}</button></div>
-            <b class="osum">฿${baht(i.price * i.qty)}</b>
-          </div>`).join('') || '<p class="oempty">ยังไม่มีรายการ — กดเมนูเพื่อสั่ง</p>'}
-          <div class="oacts">
-            <button class="btn ok" id="kitchen" ${pendingQty ? '' : 'disabled'}>${icon('cloche')}<span>ส่งครัว (${pendingQty})</span></button>
-            ${can('discount') ? `<button class="btn soft" id="disc" ${has ? '' : 'disabled'}>${icon('percent')}<span>${t.discount ? 'แก้ส่วนลด' : 'ส่วนลด'}</span></button>` : ''}
-          </div>
-          <div class="osubs">
-            <div class="line"><span>รวมรายการ (${itemsN})</span><span>฿${baht(c.sub)}</span></div>
-            ${c.disc ? `<div class="line"><span>ส่วนลด${t.discount.type === 'pct' ? ' ' + t.discount.value + '%' : ''}</span><span>-฿${baht(c.disc)}</span></div>` : ''}
-            ${c.service ? `<div class="line"><span>Service ${S.settings.service}%</span><span>฿${baht(c.service)}</span></div>` : ''}
-            ${c.vat ? `<div class="line"><span>VAT ${S.settings.vat}%</span><span>฿${baht(c.vat)}</span></div>` : ''}
-          </div>
-          ${wait ? `<p class="onote">มีเมนูใหม่รออนุมัติราคา — ${can('menu') ? 'กด "อนุมัติ" ที่รายการ' : 'ให้คนที่มีสิทธิ์แก้เมนูอนุมัติ'} ก่อนเช็คบิล/ชำระเงิน</p>` : ''}
-          ${t.checked ? `<p class="onote">${sameTotal(t)
-            ? `เช็คบิลแล้ว ${toDate(t.checked.at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })} · รอชำระ`
-            : `ยอดเปลี่ยนจากตอนเช็คบิล (฿${baht(t.checked.total)}) — กดเช็คบิลพิมพ์ใหม่`}</p>` : ''}
+        <div class="osubs">
+          <div class="line"><span>รวมรายการ (${itemsN})</span><span>฿${baht(c.sub)}</span></div>
+          ${c.disc ? `<div class="line"><span>ส่วนลด${t.discount.type === 'pct' ? ' ' + t.discount.value + '%' : ''}</span><span>-฿${baht(c.disc)}</span></div>` : ''}
+          ${c.service ? `<div class="line"><span>Service ${S.settings.service}%</span><span>฿${baht(c.service)}</span></div>` : ''}
+          ${c.vat ? `<div class="line"><span>VAT ${S.settings.vat}%</span><span>฿${baht(c.vat)}</span></div>` : ''}
+          <div class="line total"><span>ยอดสุทธิ</span><b>฿${baht(c.total)}</b></div>
         </div>
-      </section>
-
-      <div class="ototal">${icon('coins')}<span>ยอดสุทธิ</span><b>฿${baht(c.total)}</b></div>
-
-      ${has || t.status !== 'busy' ? '' : `<button class="voidrow" id="cancelOpen" type="button">${icon('close')}<span>ยกเลิกเปิดโต๊ะ</span>${icon('next')}</button>`}
-      ${has && can('void') ? `<button class="voidrow" id="voidTable" type="button">${icon('receipt')}<span>ยกเลิกบิล / ปิดโต๊ะ (ไม่เก็บเงิน)</span>${icon('next')}</button>` : ''}
-
-      <div class="paybar">
-        <button class="paytoggle" id="payOpen" type="button" ${has ? '' : 'disabled'}>${icon('coins')}<span>เก็บเงิน<b>฿${baht(c.total)}</b></span><i class="paycaret next" aria-hidden="true"></i></button>
+        ${wait ? `<p class="onote">มีเมนูใหม่รออนุมัติราคา — ${can('menu') ? 'กด "อนุมัติ" ที่รายการ' : 'ให้คนที่มีสิทธิ์แก้เมนูอนุมัติ'} ก่อนเช็คบิล/ชำระเงิน</p>` : ''}
+        ${t.checked ? `<p class="onote">${sameTotal(t)
+          ? `เช็คบิลแล้ว ${toDate(t.checked.at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })} · รอชำระ`
+          : `ยอดเปลี่ยนจากตอนเช็คบิล (฿${baht(t.checked.total)}) — กดเช็คบิลพิมพ์ใหม่`}</p>` : ''}
+        <div class="cart-tools">
+          ${can('discount') ? `<button class="btn soft" id="disc" type="button" ${has ? '' : 'disabled'}>${icon('percent')}<span>${t.discount ? 'แก้ส่วนลด' : 'ส่วนลด'}</span></button>` : ''}
+          ${has || t.status !== 'busy' ? '' : `<button class="btn ghost" id="cancelOpen" type="button">${icon('close')}<span>ยกเลิกเปิดโต๊ะ</span></button>`}
+          ${has && can('void') ? `<button class="btn ghost danger-t" id="voidTable" type="button">${icon('receipt')}<span>ยกเลิกบิล (ไม่เก็บเงิน)</span></button>` : ''}
+        </div>
       </div>
-    </div></div>
-    <button class="jump" id="jump" type="button" aria-label="ดูรายการ / ชำระเงิน">${icon('cart')}<span class="jn">${itemsN}</span><b>฿${baht(c.total)}</b></button>`;
-  $('jump').onclick = () => $('orderCard').scrollIntoView({ behavior: 'smooth' });
-  // phone: hide the floating "view order" bar once the order card (with its own floating pay bar) is on screen
-  // one observer at a time: the sheet re-renders on every tap and sync, and an old one watching the removed card would hide the pay bar
-  if (orderSeen) orderSeen.disconnect();
-  if ('IntersectionObserver' in window) {
-    orderSeen = new IntersectionObserver(([e]) => {
-      if ($('jump')) $('jump').classList.toggle('off', e.isIntersecting);
-      if ($('payOpen')) $('payOpen').closest('.paybar').classList.toggle('show', e.isIntersecting);
-    }, { threshold: 0 });
-    orderSeen.observe($('orderCard'));
-  }
+    </section>
+
+    <div class="cartbar">
+      <button class="cb-cart" id="cartBtn" type="button" aria-expanded="${cartOpen}" aria-controls="orderCard">${icon('cart')}<span>ตะกร้า</span><b>${itemsN}</b></button>
+      ${pendingQty ? `<button class="cb-kitchen" id="kitchen" type="button">${icon('cloche')}<span><em>ส่งครัว</em><b>${pendingQty}</b></span></button>` : ''}
+      <button class="cb-pay" id="payOpen" type="button" ${has ? '' : 'disabled'}><span>เก็บเงิน</span><b>฿${baht(c.total)}</b></button>
+    </div>
+  </div>`;
+  $('cartBtn').onclick = () => { cartOpen = !cartOpen; renderModal(); };
+  $('cartMin').onclick = () => { cartOpen = false; renderModal(); };
 
   b.querySelectorAll('[data-cat]').forEach(x => x.onclick = () => { curCat = x.dataset.cat; renderModal(); });
   $('payOpen').onclick = () => { payView = true; renderModal(); $('mdBody').scrollTop = 0; document.querySelector('.modal').scrollTop = 0; };
+  // the bin drops the whole line; a line already in the kitchen asks first
+  b.querySelectorAll('[data-del]').forEach(x => x.onclick = async () => {
+    const i = t.order.find(o => o.id == x.dataset.del);
+    if (i.sent > 0 && !confirm(`"${i.name}" ส่งครัวไปแล้ว ${i.sent} — ลบทั้งรายการ?`)) return;
+    for (let n = i.qty; n > 0; n--) if (!await act('item_qty', { item: i.id, delta: -1 })) break;
+  });
   b.querySelectorAll('[data-add]').forEach(x => x.onclick = () => act('item_add', { table: t.id, menu: Number(x.dataset.add), ...dishExtra() }));
   if ($('orderAt')) $('orderAt').oninput = e => { orderAt = e.target.value; };
   b.querySelectorAll('[data-q]').forEach(x => x.onclick = () => {
@@ -280,7 +283,7 @@ function renderModal() {
     const q = curQ = e.target.value.trim().toLowerCase();
     $('mGrid').querySelectorAll('.mi').forEach(el => el.classList.toggle('hidden', !el.dataset.n.includes(q)));
   };
-  $('kitchen').onclick = async () => {
+  if ($('kitchen')) $('kitchen').onclick = async () => {
     const d = await act('kitchen', { table: t.id });
     if (d && d.pending.length) printKitchen(t.name, d.pending);
   };
