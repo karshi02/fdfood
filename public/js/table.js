@@ -20,7 +20,8 @@ const dishExtra = () => ({ pax: Number(opening.pax) || null, takeaway: opening.t
 function openTable(id, asDraft) {
   cur = id; draft = !!asDraft; curCat = ''; curQ = ''; payMethod = 'cash'; cashIn = ''; xferIn = ''; resvTime = ''; orderAt = ''; payAt = ''; slip = ''; resvPax = ''; payView = false; paidInfo = null; openPane = 'open';
   const t = S.tables.find(x => x.id === id);
-  opening = { pax: t && t.resv ? String(t.resv.pax || '') : '', takeaway: false, opened: '' };
+  // guests start at 1 (a booking's head count when there is one); − / + or typing changes it
+  opening = { pax: t && t.resv ? String(t.resv.pax || 1) : '1', takeaway: false, opened: '' };
   showSheet(); renderModal();
 }
 // the table sheet springs up from the bottom when it opens and slides back down when it closes
@@ -92,7 +93,7 @@ function renderModal() {
   payView = false;
 
   if (t.status !== 'busy' && !draft) {
-    const r = t.resv || { time: '', pax: 2 };
+    const r = t.resv || { time: '', pax: 1 };
     const right = openPane === 'resv';
     b.innerHTML = `<div class="oseg${right ? ' right' : ''}" role="tablist" aria-label="เปิดโต๊ะหรือจองโต๊ะ">
       <span class="oseg-ind" aria-hidden="true"></span>
