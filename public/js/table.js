@@ -202,7 +202,7 @@ function renderModal() {
 
     <section class="cart" id="orderCard" aria-label="รายการในบิล">
       <div class="cart-h">${icon('cart')}<b>ตะกร้า · โต๊ะ ${esc(t.name)}</b><small>${esc([t.resv && t.resv.name, guests].filter(Boolean).join(' · '))}</small>
-        <button class="cart-min" id="cartMin" type="button" aria-label="ย่อตะกร้า">${icon('minus')}</button></div>
+        <button class="cart-min" id="cartMin" type="button" aria-label="ปิดตะกร้า">${icon('close')}</button></div>
       <div class="cart-b">
         ${t.order.map(i => `<div class="cl${i.qty > i.sent ? ' new' : ''}">
           <button class="cl-del" data-del="${i.id}" type="button" aria-label="ลบ ${esc(i.name)}">${icon('trash')}</button>
