@@ -102,8 +102,17 @@ function nagWeak() {
 function showTab(name) {
   const gate = { dash: 'report', report: 'report', settings: 'settings users' };
   if (gate[name] && !canAny(gate[name])) name = 'tables';
+  // the new page slides in from the side of the tab that was tapped (from the right when moving right)
+  const order = [...document.querySelectorAll('header nav button')].map(x => x.dataset.tab);
+  const prev = (document.querySelector('main > section:not(.hidden)') || {}).id;
+  const dir = prev && prev !== 'tab-' + name ? (order.indexOf(name) > order.indexOf(prev.slice(4)) ? 'in-r' : 'in-l') : '';
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x.dataset.tab === name));
   document.querySelectorAll('main > section').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + name));
+  if (dir) {
+    const sec = $('tab-' + name);
+    sec.classList.remove('in-r', 'in-l'); void sec.offsetWidth; sec.classList.add(dir);
+    sec.addEventListener('animationend', () => sec.classList.remove(dir), { once: true });
+  }
   // the page may have been open since yesterday: re-anchor "today" unless a date was picked by hand
   if (name === 'dash') { if (dashPreset) setPreset(dashPreset); else loadDash(); if (!$('eId').value) $('eDate').value = dayKey(Date.now()); }
   if (name === 'report') { if (!rPicked) setRange(dayKey(Date.now()), dayKey(Date.now())); loadReport(); }

@@ -9,8 +9,22 @@
   bar.className = 'bnav';
   bar.id = 'bnav';
   bar.setAttribute('aria-label', 'เมนูหลัก');
-  bar.innerHTML = top.innerHTML.replace('id="menuBadge"', 'id="menuBadge2"');
+  bar.innerHTML = top.innerHTML.replace('id="menuBadge"', 'id="menuBadge2"') + '<span class="bn-ind" aria-hidden="true"></span>';
   document.body.appendChild(bar);
+
+  // the raised gold circle is one element that slides under whichever tab is on (css/bottomnav.css .bn-ind)
+  const ind = bar.querySelector('.bn-ind');
+  const place = () => {
+    const on = bar.querySelector('button.on:not(.hidden)');
+    ind.classList.toggle('off', !on);
+    if (on) ind.style.transform = `translateX(${on.offsetLeft + on.offsetWidth / 2 - ind.offsetWidth / 2}px)`;
+  };
+  // no slide on the first paint: it would fly in from the left edge
+  requestAnimationFrame(() => { place(); requestAnimationFrame(() => ind.classList.add('ready')); });
+  new MutationObserver(place).observe(bar, { attributes: true, attributeFilter: ['class'], subtree: true });
+  // a tab's width can change after the switch (a badge count, a tab shown by permission): follow it
+  if ('ResizeObserver' in window) { const ro = new ResizeObserver(place); bar.querySelectorAll('button').forEach(b => ro.observe(b)); }
+  window.addEventListener('resize', place);
 
   // keep the second badge in step with the header one (render() updates #menuBadge)
   const src = document.getElementById('menuBadge'), dst = document.getElementById('menuBadge2');
